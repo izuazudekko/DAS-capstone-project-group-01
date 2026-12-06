@@ -41,3 +41,25 @@ Record every significant prompt used during each Build, what was generated, what
   *(Fill in after running `npm test`, `npm run demo`, `npm run demo:search`, and `npm run benchmark` in VS Code and reviewing every test case.)*
 - **What I changed**:
   *(Document any edits or refinements you made before opening the `build-2` pull request.)*
+
+## Build 4 — Working REST API
+
+### Entry 1: API integration and Build 4 acceptance
+
+- **What I asked**:
+  Complete the Build 4 in-memory API, use `x-user-id` instead of later-build authentication, provide curl examples for every required endpoint, and prove the flows with real-server `node:test` API coverage.
+- **What came back**:
+  - Connected the event and booking services, in-memory repository, and mock payment gateway to the HTTP server.
+  - Added Build 4 API routes, OpenAPI documentation, curl examples, and API-level integration tests.
+- **What was wrong / what I checked**:
+  - The route module imported a future-build bearer-token guard and required authentication services that are not part of this build.
+  - Route handlers and the HTTP server used incompatible calling conventions; search handlers also needed query strings converted into ordinary values.
+  - Booking code imported a nonexistent `referenceCode` instead of the existing `newReference`; the earlier event-search test fixture imported incompatible Build 1 names.
+  - A first `npm test` run exposed that stale event-search fixture; after replacing it with direct summary fixtures, all 56 tests passed, including HTTP flows using a server bound to port `0`.
+  - The integration test verifies that a declined payment returns `PAYMENT_DECLINED`, leaves the stored booking pending, and can be cancelled; a successful payment charges only once.
+- **What I changed**:
+  - Integrated `src/http/app.js`, `src/http/routers.js`, `src/http/openapi.js`, `src/domain/errors.js`, and `src/services/bookingService.js`.
+  - Added `docs/api-examples.md` and `test/api.test.js`; updated `test/openapi.test.js` and `test/eventSearch.test.js`.
+  - Used the existing `src/domain/eventSearch.js`, `src/domain/bookingStateMachine.js`, and `src/lib/mockPaymentGateway.js`; removed the malformed, future-auth-only `src/http/guards,js`.
+- **What I was unsure about**:
+  - Nothing remained ambiguous after following the Build 4 requirement to identify callers with `x-user-id` and to keep declines retryable.

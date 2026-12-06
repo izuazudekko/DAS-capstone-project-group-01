@@ -8,7 +8,7 @@
 
 import { assertTransition } from '../domain/bookingStateMachine.js';
 import { DomainError } from '../domain/errors.js';
-import { newId, referenceCode } from '../domain/ids.js';
+import { newId, newReference } from '../domain/ids.js';
 import { requireQuantity, requireText, soldOutError } from '../domain/validation.js';
 import { requireActor } from './eventService.js';
 
@@ -30,7 +30,7 @@ export function createBookingService({ repository, paymentGateway, now = () => n
   async function uniqueReference() {
     let reference;
     do {
-      reference = referenceCode();
+      reference = newReference();
     } while (await repository.findBookingByReference(reference));
     return reference;
   }

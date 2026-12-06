@@ -3,7 +3,13 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DomainError, ERROR_CODES } from '../domain/errors.js';
+import { createMemoryRepository } from '../repositories/memory.js';
+import { createBookingService } from '../services/bookingService.js';
+import { createEventService } from '../services/eventService.js';
+import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
 import { createRouter } from './router.js';
+import { registerApiRoutes } from './routers.js';
+import { openApiDocument } from './openapi.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
 const MAX_JSON_BYTES = 1_048_576; // 1 MiB
@@ -21,6 +27,9 @@ const MIME_TYPES = Object.freeze({
 const STATUS_BY_ERROR_CODE = Object.freeze({
   [ERROR_CODES.VALIDATION]: 400,
   [ERROR_CODES.NOT_FOUND]: 404,
+  [ERROR_CODES.UNAUTHENTICATED]: 401,
+  [ERROR_CODES.FORBIDDEN]: 403,
+  [ERROR_CODES.PAYMENT_DECLINED]: 402,
   [ERROR_CODES.INVALID_STATE]: 409,
   [ERROR_CODES.INVALID_TRANSITION]: 409,
   [ERROR_CODES.SOLD_OUT]: 409,
@@ -176,15 +185,25 @@ async function tryServeStatic(res, publicRoot, rawUrl) {
 
 /**
  * Creates the node:http server application and router.
- * @param {{ publicDir?: string }} [options]
+ * @param {{ publicDir?: string, repository?: object, paymentGateway?: object, now?: () => Date }} [options]
  */
 export function createApp(options = {}) {
   const publicRoot = path.resolve(options.publicDir ?? DEFAULT_PUBLIC_DIR);
   const router = createRouter();
+  const repository = options.repository ?? createMemoryRepository();
+  const paymentGateway = options.paymentGateway ?? createMockPaymentGateway();
+  const eventService = createEventService({ repository });
+  const bookingService = createBookingService({
+    repository,
+    paymentGateway,
+    ...(options.now ? { now: options.now } : {}),
+  });
 
   router.get('/health', (_req, res) => {
     sendJson(res, 200, { status: 'ok' });
   });
+  router.get('/openapi.json', () => ({ status: 200, body: openApiDocument }));
+  registerApiRoutes(router, { eventService, bookingService });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -194,10 +213,14 @@ export function createApp(options = {}) {
 
       const matched = router.match(method, parsedUrl.pathname);
       if (matched) {
-        await matched.handler(req, res, {
+        const result = await matched.handler(req, res, {
           params: matched.params,
-          query: parsedUrl.searchParams,
+          query: Object.fromEntries(parsedUrl.searchParams),
+          readBody: () => readJsonBody(req),
         });
+        if (result && !res.headersSent) {
+          sendJson(res, result.status ?? 200, result.body);
+        }
         return;
       }
 
@@ -231,5 +254,5 @@ export function createApp(options = {}) {
     }
   });
 
-  return { server, router };
+  return { server, router, repository, eventService, bookingService, paymentGateway };
 }
