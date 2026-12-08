@@ -1,11 +1,11 @@
 # Build 4 API examples
 
 Start the server with `npm start` in one terminal. The examples below use `curl`
-and a second terminal. The API stores data in memory, so restart the server to
-clear it. The commands use Bash-style variables; set `EVENT_ID`, `TIER_ID`, and
-`BOOKING_REFERENCE` to the values from the preceding responses, or substitute
-those values directly into each URL. Build 4 identifies callers with
-`x-user-id`; it does not use login or bearer tokens.
+and a second terminal. The API stores data in SQLite at `data/craftlab.sqlite`,
+so records survive server restarts. The commands use Bash-style variables; set
+`EVENT_ID`, `TIER_ID`, and `BOOKING_REFERENCE` to the values from the preceding
+responses, or substitute those values directly into each URL. Build 4 identifies
+callers with `x-user-id`; it does not use login or bearer tokens.
 
 ## Create an event
 

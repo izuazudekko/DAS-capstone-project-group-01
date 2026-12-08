@@ -87,6 +87,14 @@ Record every significant prompt used during each Build, what was generated, what
   - `npm run oversell` reports 1 successful booking, 49 `SOLD_OUT` results,
     exactly 1 seat sold, and a capacity of 1.
   - Running `npm run seed` twice is idempotent.
+  - After the full suite, I started the server with a temporary SQLite file and
+    exercised the health check, OpenAPI document, static home page, all seven
+    API routes, and expected auth, validation, ownership, payment, cancellation,
+    not-found, and sold-out responses.
+  - Stopped and restarted the server with the same database file; the event
+    remained searchable and a new tier could be booked.
+  - Corrected the stale Build 4 API examples that claimed server data was only
+    in memory.
 - **What I changed**:
   - Added the SQLite schema and connection, and replaced the server's default
     memory repository with a persistent repository in `src/server.js`.
