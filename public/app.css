@@ -1,0 +1,20 @@
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:-999px}
+.skip:focus{left:8px;top:8px;background:#fff;color:#000;padding:8px;z-index:10}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:16px 0}
+.filters label,.field label{display:block;font-weight:600;margin-bottom:4px}
+.filters input,.filters select,.field input{width:100%;padding:8px;font:inherit;box-sizing:border-box}
+.filters .check{display:flex;align-items:center;gap:8px}
+.filters .check input{width:auto}
+.filters .check label{margin:0}
+fieldset{margin:16px 0;padding:12px}
+.tier{display:flex;gap:8px;align-items:center;padding:4px 0}
+.field{margin-bottom:12px}
+.timer{font-weight:700;font-size:1.1rem}
+.errors{color:#b00020;padding-left:20px}
+.errors:empty{display:none}
+input[aria-invalid="true"]{border:2px solid #b00020}
+.button.secondary{background:transparent;color:inherit;border:1px solid currentColor;margin-left:8px}
+button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}
+#checkout{margin-top:32px;padding:16px;border:1px solid #ccc;border-radius:8px}
