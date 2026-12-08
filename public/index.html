@@ -3,40 +3,48 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CraftLab — Studio Workshops &amp; Bench Booking</title>
+    <title>CraftLab - Studio Workshops &amp; Bench Booking</title>
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/app.css" />
+    <script type="module" src="/app.js"></script>
   </head>
   <body>
+    <a class="skip" href="#browse">Skip to workshops</a>
     <main class="container">
       <header class="hero">
-        <p class="eyebrow">CraftLab Makerspace Network • Lagos &amp; Abuja</p>
+        <p class="eyebrow">CraftLab Makerspace Network &bull; Lagos &amp; Abuja</p>
         <h1>Hands-On Studio Workshops, Booked by the Bench</h1>
-        <p class="lead">
-          Explore laser fabrication, ceramics, woodworking, and embedded electronics
-          sessions priced transparently in Nigerian Naira (₦).
-        </p>
-        <div class="actions">
-          <a class="button" href="/health">Check Server Health (/health)</a>
-        </div>
+        <p class="lead">Prices are in Nigerian Naira (&#8358;).</p>
       </header>
 
-      <section class="grid" aria-label="Featured Workshops">
-        <article class="card">
-          <h2>Laser Cutter Prototyping</h2>
-          <p class="meta">Yaba Fabrication Hub, Lagos • From ₦8,000.00</p>
-          <p>Safety orientation, vector prep, and guided acrylic/plywood cuts.</p>
-        </article>
-        <article class="card">
-          <h2>Arduino Robotics Bench</h2>
-          <p class="meta">Wuse Hardware Lab, Abuja • From ₦12,500.00</p>
-          <p>Hands-on microcontroller wiring, sensors, and motor control.</p>
-        </article>
-        <article class="card">
-          <h2>Pottery Wheel Basics</h2>
-          <p class="meta">Lekki Clay Loft, Lagos • From ₦12,500.00</p>
-          <p>Centering, pulling clay walls, and firing your first studio vessel.</p>
-        </article>
+      <section id="browse" aria-labelledby="browse-h">
+        <h2 id="browse-h" tabindex="-1">Find a workshop</h2>
+        <form id="filters" class="filters">
+          <div><label for="q">Search</label><input type="search" id="q" /></div>
+          <div>
+            <label for="city">City</label>
+            <select id="city">
+              <option value="">All cities</option>
+              <option value="Lagos">Lagos</option>
+              <option value="Abuja">Abuja</option>
+            </select>
+          </div>
+          <div><label for="max">Max price (&#8358;)</label><input type="number" id="max" min="0" step="500" /></div>
+          <div>
+            <label for="sort">Sort by</label>
+            <select id="sort">
+              <option value="date">Date</option>
+              <option value="price">Price</option>
+            </select>
+          </div>
+          <div class="check"><input type="checkbox" id="avail" /><label for="avail">Only with seats left</label></div>
+        </form>
+        <p id="count" aria-live="polite"></p>
+        <div id="results" class="grid"></div>
       </section>
+
+      <section id="checkout" hidden tabindex="-1" aria-labelledby="co-h"></section>
     </main>
+    <div id="status" class="sr-only" role="status" aria-live="polite"></div>
   </body>
 </html>
