@@ -63,3 +63,36 @@ Record every significant prompt used during each Build, what was generated, what
   - Used the existing `src/domain/eventSearch.js`, `src/domain/bookingStateMachine.js`, and `src/lib/mockPaymentGateway.js`; removed the malformed, future-auth-only `src/http/guards,js`.
 - **What I was unsure about**:
   - Nothing remained ambiguous after following the Build 4 requirement to identify callers with `x-user-id` and to keep declines retryable.
+
+## Build 5 — SQLite and the overselling fix
+
+### Entry 1: Persistent SQLite storage and atomic last-seat reservation
+
+- **What I asked**:
+  Preserve the existing Build 4 HTTP API and services, move server storage to
+  `node:sqlite`, add parameterised repository methods and constraints, seed
+  persistent data, and prove that 50 simultaneous bookings for one seat produce
+  exactly one success.
+- **What came back**:
+  - `src/db/schema.sql` and `src/db/connection.js`
+  - `src/repositories/sqlite.js`
+  - `scripts/seed.js` and `scripts/oversell-demo.js`
+  - `test/oversell.test.js`
+  - SQLite-backed server startup and package scripts for `seed` and `oversell`
+- **What was wrong / what I checked**:
+  - Initial schema validation exposed an extra `NOT` in the `ticket_tiers.event_id`
+    declaration. I corrected [schema.sql](../src/db/schema.sql) before rerunning checks.
+  - `npm test` now passes all 58 tests, including 50 simultaneous bookings and
+    closing/reopening a SQLite database.
+  - `npm run oversell` reports 1 successful booking, 49 `SOLD_OUT` results,
+    exactly 1 seat sold, and a capacity of 1.
+  - Running `npm run seed` twice is idempotent.
+- **What I changed**:
+  - Added the SQLite schema and connection, and replaced the server's default
+    memory repository with a persistent repository in `src/server.js`.
+  - Added the parameterised SQLite repository and atomic conditional `UPDATE`.
+  - Added seed and oversell scripts, package scripts, persistence coverage,
+    and Build 5 documentation.
+- **What I was unsure about**:
+  - Whether to keep the Build 4 event/tier naming and cents fields rather than
+    rename them to the older workshop/kobo domain terms.

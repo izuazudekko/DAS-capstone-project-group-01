@@ -1,0 +1,22 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+
+const PROJECT_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const DEFAULT_DB_PATH = path.join(PROJECT_ROOT, 'data', 'craftlab.sqlite');
+const SCHEMA_PATH = fileURLToPath(new URL('./schema.sql', import.meta.url));
+
+export function openDatabase(dbPath = process.env.DB_PATH ?? DEFAULT_DB_PATH) {
+  if (dbPath !== ':memory:') {
+    mkdirSync(path.dirname(dbPath), { recursive: true });
+  }
+
+  const database = new DatabaseSync(dbPath);
+  database.exec('PRAGMA foreign_keys = ON');
+  database.exec(readFileSync(SCHEMA_PATH, 'utf8'));
+  return database;
+}
+
+export { DEFAULT_DB_PATH };
