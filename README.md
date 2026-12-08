@@ -37,6 +37,9 @@ npm test
 npm run demo
 npm run demo:search
 npm run benchmark
+npm run seed
+npm run oversell
+npm start
 ```
 
 ## Rules of the Road

@@ -3,10 +3,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DomainError, ERROR_CODES } from '../domain/errors.js';
-import { createMemoryRepository } from '../repositories/memory.js';
 import { createBookingService } from '../services/bookingService.js';
 import { createEventService } from '../services/eventService.js';
 import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
+import { createSqliteRepository } from '../repositories/sqlite.js';
 import { createRouter } from './router.js';
 import { registerApiRoutes } from './routers.js';
 import { openApiDocument } from './openapi.js';
@@ -190,7 +190,11 @@ async function tryServeStatic(res, publicRoot, rawUrl) {
 export function createApp(options = {}) {
   const publicRoot = path.resolve(options.publicDir ?? DEFAULT_PUBLIC_DIR);
   const router = createRouter();
-  const repository = options.repository ?? createMemoryRepository();
+  const repository =
+    options.repository ??
+    (options.dbPath === undefined
+      ? createSqliteRepository({ dbPath: ':memory:' })
+      : createSqliteRepository({ dbPath: options.dbPath }));
   const paymentGateway = options.paymentGateway ?? createMockPaymentGateway();
   const eventService = createEventService({ repository });
   const bookingService = createBookingService({
