@@ -13,3 +13,18 @@ Each build follows four steps: **Gap lesson → Prompt and build → Review → 
 | 7 | Login, roles & connected app | Signup/login, Instructor/Maker/Staff roles, private data boundaries, frontend wired to API | `fetch`, password hashing, tokens, authentication vs authorisation |
 | 8 | Refunds, waitlists, expiry & tests | Time-window refund policy, cancellations, expiring waitlist offers, unpaid expiry, debugging | Controllable clock in tests, boundary cases, scheduled jobs |
 | 9 | QR check-in, CI & security | Signed QR passes, staff door check-in, forged/duplicate scan rejection, security headers, rate limits, CI | Signing vs encrypting, GitHub Actions, security headers, secrets |
+
+
+## Progress
+
+| Build | Status | Guide |
+| :--- | :--- | :--- |
+| 1 | Complete | [build-1.md](build-1.md) |
+| 2 | Complete | [build-2.md](build-2.md) |
+| 3 | Complete | [build-3.md](build-3.md) |
+| 4 | Complete | [build-4.md](build-4.md) |
+| 5 | Complete | [build-5.md](build-5.md) |
+| 6 | Complete | [build-6.md](build-6.md) |
+| 7 | Not started | |
+| 8 | Not started | |
+| 9 | Not started | |
