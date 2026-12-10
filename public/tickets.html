@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My tickets | CraftLab</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="hero"><p class="eyebrow">CraftLab</p><h1>My tickets</h1><nav><a href="/">Workshops</a> <a href="/login.html" id="account">Account</a></nav></header>
+      <p id="loading">Loading your bookings...</p>
+      <p id="error" class="errors" role="alert"></p>
+      <div id="bookings" class="grid"></div>
+    </main>
+    <script type="module">
+      import { api } from '/js/api.js';
+      import { requireUser } from '/js/session.js';
+      const user = requireUser('attendee');
+      if (user) {
+        const loading = document.querySelector('#loading');
+        const error = document.querySelector('#error');
+        api('/api/bookings').then((bookings) => {
+          const container = document.querySelector('#bookings');
+          container.replaceChildren(...bookings.map((booking) => {
+            const card = document.createElement('article');
+            card.className = 'card';
+            const title = document.createElement('h2');
+            title.textContent = booking.event?.title || 'Workshop';
+            const tier = document.createElement('p');
+            tier.textContent = `${booking.tierName || 'Ticket'} × ${booking.quantity}`;
+            const status = document.createElement('p');
+            status.textContent = `Status: ${booking.status}`;
+            const reference = document.createElement('p');
+            reference.textContent = `Reference: ${booking.reference}`;
+            card.append(title, tier, status, reference);
+            if (booking.status === 'pending') {
+              const button = document.createElement('button');
+              button.className = 'button';
+              button.textContent = 'Cancel';
+              button.addEventListener('click', async () => {
+                loading.hidden = false;
+                try {
+                  await api(`/api/bookings/${booking.reference}/cancel`, { method: 'POST' });
+                  window.location.reload();
+                } catch (err) { error.textContent = err.message; }
+                finally { loading.hidden = true; }
+              });
+              card.append(button);
+            }
+            return card;
+          }));
+          if (bookings.length === 0) container.textContent = 'You have no bookings yet.';
+        }).catch((err) => { error.textContent = err.message; })
+          .finally(() => { loading.hidden = true; });
+      }
+    </script>
+  </body>
+</html>

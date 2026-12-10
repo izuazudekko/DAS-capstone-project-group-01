@@ -25,6 +25,6 @@ Each build follows four steps: **Gap lesson → Prompt and build → Review → 
 | 4 | Complete | [build-4.md](build-4.md) |
 | 5 | Complete | [build-5.md](build-5.md) |
 | 6 | Complete | [build-6.md](build-6.md) |
-| 7 | Not started | |
+| 7 | Complete | [build-7.md](build-7.md) |
 | 8 | Not started | |
 | 9 | Not started | |

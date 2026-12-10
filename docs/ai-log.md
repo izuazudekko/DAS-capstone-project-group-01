@@ -87,6 +87,14 @@ Record every significant prompt used during each Build, what was generated, what
   - `npm run oversell` reports 1 successful booking, 49 `SOLD_OUT` results,
     exactly 1 seat sold, and a capacity of 1.
   - Running `npm run seed` twice is idempotent.
+  - After the full suite, I started the server with a temporary SQLite file and
+    exercised the health check, OpenAPI document, static home page, all seven
+    API routes, and expected auth, validation, ownership, payment, cancellation,
+    not-found, and sold-out responses.
+  - Stopped and restarted the server with the same database file; the event
+    remained searchable and a new tier could be booked.
+  - Corrected the stale Build 4 API examples that claimed server data was only
+    in memory.
 - **What I changed**:
   - Added the SQLite schema and connection, and replaced the server's default
     memory repository with a persistent repository in `src/server.js`.
@@ -96,3 +104,45 @@ Record every significant prompt used during each Build, what was generated, what
 - **What I was unsure about**:
   - Whether to keep the Build 4 event/tier naming and cents fields rather than
     rename them to the older workshop/kobo domain terms.
+
+## Build 7 — Login, roles, and connected app
+
+### Entry 1: Authentication and full-stack integration
+
+- **What I asked**:
+  Implement `scrypt` password hashing, HS256 signed and expiring bearer tokens,
+  signup/login/current-user routes, server-side role and ownership checks,
+  connected browser pages, and automated Build 7 acceptance tests.
+- **What came back**:
+  - Added password and token primitives, auth service/routes, HTTP guards, and
+    bearer-token enforcement across event and booking routes.
+  - Added a `password_hash` SQLite column with migration support for existing
+    databases, plus auth-aware repositories and error codes.
+  - Added login, my-tickets, and organizer browser pages with loading and error
+    states, and replaced mock browser data with real `fetch` calls.
+  - Added Build 7 API, guide, OpenAPI, password/token, and HTTP integration
+    coverage.
+- **What was wrong / what I checked**:
+  - The first test run found duplicate auth imports in `src/http/app.js`; this
+    was removed before rerunning.
+  - The browser pass found that public search cards used `tiers`, while API
+    summaries provide `minPriceCents`; the card renderer was corrected and the
+    browser verified a real organizer signup, event creation, tier creation,
+    publishing, attendee signup, booking, payment, and my-tickets display.
+  - The API integration test then passed signup/login, missing/edited/expired/
+    wrong-algorithm tokens, role denial, organizer ownership, and attendee
+    booking ownership.
+  - `npm test` passed 59 tests after the integration additions.
+  - Seed, domain demo, search demo, benchmark, and oversell scripts all ran
+    successfully. The oversell script confirmed exactly one success and 49
+    `SOLD_OUT` results for one seat.
+- **What I changed**:
+  - Replaced stale Build 4 `x-user-id` API behavior with bearer authentication.
+  - Changed cross-attendee booking reads and cancels to `NOT_FOUND` and kept
+    cross-organizer event changes at `FORBIDDEN`.
+  - Updated API examples and milestones, and added [build-7.md](build-7.md).
+- **What I was unsure about**:
+  - Whether `staff` signup should be available in the public signup form. The
+    API accepts it as required, and the browser signup form exposes it because
+    the specification names three roles, while staff has no separate Build 7
+    page or capabilities.

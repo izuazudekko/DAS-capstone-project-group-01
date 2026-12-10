@@ -11,13 +11,7 @@ const error = {
     },
   },
 };
-const userHeader = {
-  name: 'x-user-id',
-  in: 'header',
-  required: true,
-  description: 'Build 4 caller identifier.',
-  schema: { type: 'string' },
-};
+const bearerSecurity = [{ bearerAuth: [] }];
 const eventId = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
 const bookingReference = {
   name: 'reference',
@@ -27,7 +21,7 @@ const bookingReference = {
 };
 const errors = {
   400: { description: 'Invalid input.', ...json(ref('Error')) },
-  401: { description: 'x-user-id is missing or invalid.', ...json(ref('Error')) },
+  401: { description: 'A valid bearer token is missing or expired.', ...json(ref('Error')) },
   404: { description: 'Resource not found.', ...json(ref('Error')) },
   409: { description: 'Invalid state or insufficient capacity.', ...json(ref('Error')) },
 };
@@ -35,10 +29,10 @@ const errors = {
 export const openApiDocument = {
   openapi: '3.1.0',
   info: {
-    title: 'CraftLab Build 4 API',
-    version: '4.0.0',
+    title: 'CraftLab Build 7 API',
+    version: '7.0.0',
     description:
-      'In-memory event booking API. Send x-user-id to identify the caller; authentication tokens are not part of Build 4. Prices are whole cents.',
+      'Authenticated event booking API. Send bearer tokens for protected routes. Prices are whole cents.',
   },
   servers: [{ url: '/' }],
   paths: {
@@ -59,10 +53,49 @@ export const openApiDocument = {
         responses: { 200: { description: 'This API document.', ...json({ type: 'object' }) } },
       },
     },
+    '/api/auth/signup': {
+      post: {
+        summary: 'Create an account',
+        requestBody: {
+          required: true,
+          ...json({
+            type: 'object',
+            required: ['email', 'password'],
+            properties: {
+              email: { type: 'string', format: 'email' },
+              password: { type: 'string', minLength: 8 },
+              role: { type: 'string', enum: ['attendee', 'organizer', 'staff'] },
+            },
+          }),
+        },
+        responses: { 201: { description: 'Created account and signed token.', ...json({ type: 'object' }) }, ...errors },
+      },
+    },
+    '/api/auth/login': {
+      post: {
+        summary: 'Log in',
+        requestBody: {
+          required: true,
+          ...json({
+            type: 'object',
+            required: ['email', 'password'],
+            properties: { email: { type: 'string' }, password: { type: 'string' } },
+          }),
+        },
+        responses: { 200: { description: 'Signed token.', ...json({ type: 'object' }) }, ...errors },
+      },
+    },
+    '/api/auth/me': {
+      get: {
+        summary: 'Get the current account',
+        security: bearerSecurity,
+        responses: { 200: { description: 'Current user.', ...json(ref('User')) }, ...errors },
+      },
+    },
     '/api/events': {
       post: {
         summary: 'Create a draft event',
-        parameters: [userHeader],
+        security: bearerSecurity,
         requestBody: {
           required: true,
           ...json({
@@ -111,7 +144,8 @@ export const openApiDocument = {
     '/api/events/{id}/tiers': {
       post: {
         summary: 'Add a ticket tier',
-        parameters: [userHeader, eventId],
+        parameters: [eventId],
+        security: bearerSecurity,
         requestBody: {
           required: true,
           ...json({
@@ -127,17 +161,41 @@ export const openApiDocument = {
         responses: { 201: { description: 'Created tier.', ...json(ref('Tier')) }, ...errors },
       },
     },
+    '/api/events/mine': {
+      get: {
+        summary: 'List the current organizer events',
+        security: bearerSecurity,
+        responses: { 200: { description: 'Organizer events.', ...json({ type: 'array', items: ref('Event') }) }, ...errors },
+      },
+    },
+    '/api/events/{id}': {
+      get: {
+        summary: 'Get an event',
+        parameters: [eventId],
+        security: bearerSecurity,
+        responses: { 200: { description: 'Event details.', ...json(ref('Event')) }, ...errors },
+      },
+    },
     '/api/events/{id}/publish': {
       post: {
         summary: 'Publish an event',
-        parameters: [userHeader, eventId],
+        parameters: [eventId],
+        security: bearerSecurity,
         responses: { 200: { description: 'Published event.', ...json(ref('Event')) }, ...errors },
+      },
+    },
+    '/api/events/{id}/unpublish': {
+      post: {
+        summary: 'Unpublish an event',
+        parameters: [eventId],
+        security: bearerSecurity,
+        responses: { 200: { description: 'Draft event.', ...json(ref('Event')) }, ...errors },
       },
     },
     '/api/bookings': {
       post: {
         summary: 'Book tickets',
-        parameters: [userHeader],
+        security: bearerSecurity,
         requestBody: {
           required: true,
           ...json({
@@ -151,11 +209,28 @@ export const openApiDocument = {
         },
         responses: { 201: { description: 'Pending booking.', ...json(ref('Booking')) }, ...errors },
       },
+      get: {
+        summary: 'List the current attendee bookings',
+        security: bearerSecurity,
+        responses: {
+          200: { description: 'The attendee bookings.', ...json({ type: 'array', items: ref('Booking') }) },
+          ...errors,
+        },
+      },
+    },
+    '/api/bookings/{reference}': {
+      get: {
+        summary: 'Get one own booking',
+        parameters: [bookingReference],
+        security: bearerSecurity,
+        responses: { 200: { description: 'Own booking.', ...json(ref('Booking')) }, ...errors },
+      },
     },
     '/api/bookings/{reference}/pay': {
       post: {
         summary: 'Pay for a booking',
-        parameters: [userHeader, bookingReference],
+        parameters: [bookingReference],
+        security: bearerSecurity,
         requestBody: {
           required: true,
           ...json({
@@ -174,14 +249,27 @@ export const openApiDocument = {
     '/api/bookings/{reference}/cancel': {
       post: {
         summary: 'Cancel an unpaid booking',
-        parameters: [userHeader, bookingReference],
+        parameters: [bookingReference],
+        security: bearerSecurity,
         responses: { 200: { description: 'Cancelled booking.', ...json(ref('Booking')) }, ...errors },
       },
     },
   },
   components: {
+    securitySchemes: {
+      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+    },
     schemas: {
       Error: error,
+      User: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          email: { type: 'string' },
+          name: { type: ['string', 'null'] },
+          role: { type: 'string', enum: ['attendee', 'organizer', 'staff'] },
+        },
+      },
       Event: {
         type: 'object',
         properties: {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
-import { loadConfig } from '../src/config.js';
+import { loadAuthConfig, loadConfig } from '../src/config.js';
 import { createApp, readJsonBody, sendJson } from '../src/http/app.js';
 
 function rawRequest(port, method, reqPath, body = undefined) {
@@ -74,6 +74,28 @@ describe('Config & HTTP server skeleton', () => {
       host: '0.0.0.0',
     });
     assert.throws(() => loadConfig({ PORT: 'not-a-number' }));
+  });
+
+  it('loads auth secrets and validates the documented token lifetime', () => {
+    assert.deepEqual(loadAuthConfig({}), {
+      tokenSecret: undefined,
+      tokenTtlSeconds: 3600,
+    });
+    assert.deepEqual(loadAuthConfig({
+      NODE_ENV: 'production',
+      JWT_SECRET: 'production-secret',
+      TOKEN_TTL_SECONDS: '90',
+    }), {
+      tokenSecret: 'production-secret',
+      tokenTtlSeconds: 90,
+    });
+    assert.throws(
+      () => loadAuthConfig({ NODE_ENV: 'production' }),
+      /TOKEN_SECRET must be set/,
+    );
+    for (const ttl of ['0', '-1', '1.5', 'not-a-number']) {
+      assert.throws(() => loadAuthConfig({ TOKEN_TTL_SECONDS: ttl }), /TOKEN_TTL_SECONDS/);
+    }
   });
 
   it('responds 200 {"status":"ok"} on GET /health', async () => {

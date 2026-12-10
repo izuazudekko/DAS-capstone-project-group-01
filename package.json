@@ -1,7 +1,7 @@
 {
   "name": "workshop-booking-capstone",
   "version": "0.1.0",
-  "description": "CraftLab Makerspace & Studio Workshop Booking capstone (Build 3: layered architecture, state machine, HTTP server).",
+  "description": "CraftLab Makerspace & Studio Workshop Booking capstone (Build 7: login, roles, and connected app).",
   "private": true,
   "type": "module",
   "engines": {

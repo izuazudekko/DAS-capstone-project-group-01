@@ -27,3 +27,23 @@ export function loadConfig(env = process.env) {
 
   return { port, host };
 }
+
+export function loadAuthConfig(env = process.env) {
+  const tokenSecret = [
+    env.TOKEN_SECRET,
+    env.JWT_SECRET,
+    env.SESSION_SECRET,
+  ].find((value) => typeof value === 'string' && value.trim() !== '');
+  if (env.NODE_ENV === 'production' && !tokenSecret) {
+    throw new Error('TOKEN_SECRET must be set in production.');
+  }
+
+  const rawTtl = env.TOKEN_TTL_SECONDS;
+  const tokenTtlSeconds =
+    rawTtl === undefined || rawTtl.trim() === '' ? 60 * 60 : Number(rawTtl);
+  if (!Number.isSafeInteger(tokenTtlSeconds) || tokenTtlSeconds < 1) {
+    throw new Error('TOKEN_TTL_SECONDS must be a positive whole number.');
+  }
+
+  return { tokenSecret, tokenTtlSeconds };
+}

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Login | CraftLab</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="hero">
+        <p class="eyebrow">CraftLab</p>
+        <h1>Sign in or create an account</h1>
+        <nav><a href="/">Workshops</a> <a href="/tickets.html">My tickets</a></nav>
+      </header>
+      <section class="card">
+        <p id="loading" hidden>Working...</p>
+        <p id="error" class="errors" role="alert"></p>
+        <form id="signup">
+          <h2>Create account</h2>
+          <div class="field"><label for="signup-email">Email</label><input id="signup-email" type="email" required /></div>
+          <div class="field"><label for="signup-password">Password (8+ characters)</label><input id="signup-password" type="password" minlength="8" required /></div>
+          <button class="button" type="submit">Sign up</button>
+        </form>
+        <form id="login">
+          <h2>Log in</h2>
+          <div class="field"><label for="login-email">Email</label><input id="login-email" type="email" required /></div>
+          <div class="field"><label for="login-password">Password</label><input id="login-password" type="password" required /></div>
+          <button class="button" type="submit">Log in</button>
+        </form>
+      </section>
+    </main>
+    <script type="module">
+      import { api } from '/js/api.js';
+      import { saveSession } from '/js/session.js';
+      const loading = document.querySelector('#loading');
+      const error = document.querySelector('#error');
+      async function submit(path, body) {
+        loading.hidden = false;
+        error.textContent = '';
+        try {
+          const result = await api(path, { method: 'POST', body });
+          saveSession(result.token, result.user);
+          window.location.href = result.user.role === 'organizer' ? '/organizer.html' : result.user.role === 'staff' ? '/' : '/tickets.html';
+        } catch (err) {
+          error.textContent = err.message;
+        } finally {
+          loading.hidden = true;
+        }
+      }
+      document.querySelector('#signup').addEventListener('submit', (event) => {
+        event.preventDefault();
+        submit('/api/auth/signup', {
+          email: document.querySelector('#signup-email').value,
+          password: document.querySelector('#signup-password').value,
+        });
+      });
+      document.querySelector('#login').addEventListener('submit', (event) => {
+        event.preventDefault();
+        submit('/api/auth/login', {
+          email: document.querySelector('#login-email').value,
+          password: document.querySelector('#login-password').value,
+        });
+      });
+    </script>
+  </body>
+</html>

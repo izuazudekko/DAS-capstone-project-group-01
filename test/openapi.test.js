@@ -3,12 +3,14 @@ import { describe, it } from 'node:test';
 import { openApiDocument } from '../src/http/openapi.js';
 import { createRouter } from '../src/http/router.js';
 import { registerApiRoutes } from '../src/http/routers.js';
+import { registerAuthRoutes } from '../src/routes/auth.js';
 
-describe('Build 4 OpenAPI document', () => {
+describe('Build 7 OpenAPI document', () => {
   const router = createRouter();
   router.get('/health', () => {});
   router.get('/openapi.json', () => {});
   registerApiRoutes(router, { eventService: {}, bookingService: {} });
+  registerAuthRoutes(router, { authService: {} });
 
   const operations = Object.entries(openApiDocument.paths).flatMap(([path, methods]) =>
     Object.keys(methods).map((method) => ({ method: method.toUpperCase(), path })),
@@ -21,21 +23,27 @@ describe('Build 4 OpenAPI document', () => {
     }
   });
 
-  it('documents every Build 4 endpoint without later-build auth routes', () => {
+  it('documents every Build 7 auth and application endpoint', () => {
     const expected = [
       'GET /health',
       'GET /openapi.json',
+      'POST /api/auth/signup',
+      'POST /api/auth/login',
+      'GET /api/auth/me',
       'POST /api/events',
       'GET /api/events',
+      'GET /api/events/mine',
+      'GET /api/events/{id}',
       'POST /api/events/{id}/tiers',
       'POST /api/events/{id}/publish',
+      'POST /api/events/{id}/unpublish',
       'POST /api/bookings',
+      'GET /api/bookings',
+      'GET /api/bookings/{reference}',
       'POST /api/bookings/{reference}/pay',
       'POST /api/bookings/{reference}/cancel',
     ];
     assert.deepEqual(operations.map(({ method, path }) => `${method} ${path}`).sort(), expected.sort());
-    assert.match(openApiDocument.info.description, /x-user-id/);
-    assert.equal(openApiDocument.paths['/api/auth/login'], undefined);
   });
 
   it('points every $ref at a defined schema', () => {
