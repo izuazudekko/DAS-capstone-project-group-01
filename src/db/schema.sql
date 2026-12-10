@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   name TEXT,
   role TEXT NOT NULL DEFAULT 'attendee',
+  password_hash TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 

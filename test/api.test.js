@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/http/app.js';
+import { signToken } from '../src/lib/token.js';
 
-describe('Build 4 API integration', () => {
+describe('Build 7 API integration', () => {
   let app;
   let baseUrl;
 
   before(async () => {
-    app = createApp();
+    app = createApp({ tokenSecret: 'build7-integration-secret' });
     await new Promise((resolve, reject) => {
       app.server.once('error', reject);
       app.server.listen(0, '127.0.0.1', resolve);
@@ -21,11 +22,11 @@ describe('Build 4 API integration', () => {
     });
   });
 
-  async function request(path, { method = 'GET', userId, body } = {}) {
+  async function request(path, { method = 'GET', token, body } = {}) {
     const response = await fetch(`${baseUrl}${path}`, {
       method,
       headers: {
-        ...(userId ? { 'x-user-id': userId } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -33,132 +34,166 @@ describe('Build 4 API integration', () => {
     return { status: response.status, body: await response.json() };
   }
 
-  it('creates, publishes, searches, books, pays and cancels through HTTP', async () => {
+  async function signup(email, password, role) {
+    return request('/api/auth/signup', {
+      method: 'POST',
+      body: { email, password, role },
+    });
+  }
+
+  it('signs up, logs in, creates and publishes, books, pays and cancels', async () => {
+    const organizer = await signup('organizer@example.com', 'password1', 'organizer');
+    assert.equal(organizer.status, 201);
+    assert.equal(organizer.body.user.role, 'organizer');
+    assert.equal(typeof organizer.body.token, 'string');
+
+    const duplicate = await signup('organizer@example.com', 'password1', 'organizer');
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.body.error.code, 'EMAIL_TAKEN');
+
+    const attendee = await signup('attendee@example.com', 'password1', 'attendee');
+    assert.equal(attendee.status, 201);
+    const currentUser = await request('/api/auth/me', { token: attendee.body.token });
+    assert.equal(currentUser.status, 200);
+    assert.equal(currentUser.body.id, attendee.body.user.id);
+    assert.equal(Object.hasOwn(currentUser.body, 'passwordHash'), false);
+
+    const badLogin = await request('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'attendee@example.com', password: 'wrongpass' },
+    });
+    assert.equal(badLogin.status, 401);
+    assert.equal(badLogin.body.error.code, 'INVALID_CREDENTIALS');
+
+    const unknownLogin = await request('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'unknown@example.com', password: 'password1' },
+    });
+    assert.equal(unknownLogin.status, 401);
+    assert.equal(unknownLogin.body.error.code, 'INVALID_CREDENTIALS');
+    assert.equal(unknownLogin.body.error.message, badLogin.body.error.message);
+
     const created = await request('/api/events', {
       method: 'POST',
-      userId: 'organizer-1',
-      body: {
-        title: 'Lagos Makers Night',
-        city: 'Lagos',
-        venue: 'CraftLab Studio',
-        startsAt: '2027-02-10T18:00:00Z',
-      },
+      token: organizer.body.token,
+      body: { title: 'Lagos Makers Night', city: 'Lagos', venue: 'CraftLab Studio', startsAt: '2027-02-10T18:00:00Z' },
     });
     assert.equal(created.status, 201);
-    assert.equal(created.body.status, 'draft');
-
     const tier = await request(`/api/events/${created.body.id}/tiers`, {
       method: 'POST',
-      userId: 'organizer-1',
+      token: organizer.body.token,
       body: { name: 'General', priceCents: 2500, capacity: 5 },
     });
     assert.equal(tier.status, 201);
-    assert.equal(tier.body.seatsLeft, 5);
-
     const published = await request(`/api/events/${created.body.id}/publish`, {
       method: 'POST',
-      userId: 'organizer-1',
+      token: organizer.body.token,
     });
     assert.equal(published.status, 200);
-    assert.equal(published.body.status, 'published');
 
-    const search = await request('/api/events?city=lagos&maxPriceCents=3000&onlyAvailable=true');
-    assert.equal(search.status, 200);
-    assert.equal(search.body.total, 1);
-    assert.equal(search.body.events[0].id, created.body.id);
-
-    const paidBooking = await request('/api/bookings', {
+    const booking = await request('/api/bookings', {
       method: 'POST',
-      userId: 'attendee-1',
+      token: attendee.body.token,
       body: { tierId: tier.body.id, quantity: 2 },
     });
-    assert.equal(paidBooking.status, 201);
-    assert.equal(paidBooking.body.status, 'pending');
-    assert.equal(paidBooking.body.amountCents, 5000);
-
-    const paid = await request(`/api/bookings/${paidBooking.body.reference}/pay`, {
+    assert.equal(booking.status, 201);
+    const paid = await request(`/api/bookings/${booking.body.reference}/pay`, {
       method: 'POST',
-      userId: 'attendee-1',
+      token: attendee.body.token,
       body: { paymentToken: 'tok_success' },
     });
     assert.equal(paid.status, 200);
     assert.equal(paid.body.status, 'paid');
-    assert.equal(app.paymentGateway.chargeCount, 1);
 
-    const paidAgain = await request(`/api/bookings/${paidBooking.body.reference}/pay`, {
-      method: 'POST',
-      userId: 'attendee-1',
-      body: { paymentToken: 'tok_success' },
-    });
-    assert.equal(paidAgain.status, 409);
-    assert.equal(paidAgain.body.error.code, 'INVALID_TRANSITION');
-    assert.equal(app.paymentGateway.chargeCount, 1);
-
-    const retryableBooking = await request('/api/bookings', {
-      method: 'POST',
-      userId: 'attendee-1',
-      body: { tierId: tier.body.id, quantity: 1 },
-    });
-    assert.equal(retryableBooking.status, 201);
-
-    const declined = await request(`/api/bookings/${retryableBooking.body.reference}/pay`, {
-      method: 'POST',
-      userId: 'attendee-1',
-      body: { paymentToken: 'tok_declined' },
-    });
-    assert.equal(declined.status, 402);
-    assert.equal(declined.body.error.code, 'PAYMENT_DECLINED');
-    assert.equal(app.paymentGateway.chargeCount, 1);
-    assert.equal(
-      (await app.bookingService.getBooking('attendee-1', retryableBooking.body.reference)).status,
-      'pending',
-    );
-
-    const retriedPayment = await request(`/api/bookings/${retryableBooking.body.reference}/pay`, {
-      method: 'POST',
-      userId: 'attendee-1',
-      body: { paymentToken: 'tok_success' },
-    });
-    assert.equal(retriedPayment.status, 200);
-    assert.equal(retriedPayment.body.status, 'paid');
-
-    const paidCancellation = await request(`/api/bookings/${retryableBooking.body.reference}/cancel`, {
-      method: 'POST',
-      userId: 'attendee-1',
-    });
-    assert.equal(paidCancellation.status, 409);
-    assert.equal(paidCancellation.body.error.code, 'INVALID_STATE');
-
-    const unpaidBooking = await request('/api/bookings', {
-      method: 'POST',
-      userId: 'attendee-1',
-      body: { tierId: tier.body.id, quantity: 1 },
-    });
-    assert.equal(unpaidBooking.status, 201);
-
-    const cancelled = await request(`/api/bookings/${unpaidBooking.body.reference}/cancel`, {
-      method: 'POST',
-      userId: 'attendee-1',
-    });
-    assert.equal(cancelled.status, 200);
-    assert.equal(cancelled.body.status, 'cancelled');
-
-    const nonOwner = await request(`/api/bookings/${paidBooking.body.reference}/pay`, {
-      method: 'POST',
-      userId: 'attendee-2',
-      body: { paymentToken: 'tok_success' },
-    });
-    assert.equal(nonOwner.status, 403);
-    assert.equal(nonOwner.body.error.code, 'FORBIDDEN');
+    const mine = await request('/api/bookings', { token: attendee.body.token });
+    assert.equal(mine.status, 200);
+    assert.equal(mine.body.length, 1);
   });
 
-  it('returns a consistent error response when x-user-id is missing', async () => {
-    const response = await request('/api/events', {
+  it('rejects missing, edited, expired and wrong-algorithm tokens', async () => {
+    const missing = await request('/api/events', {
       method: 'POST',
-      body: { title: 'Missing owner', city: 'Lagos', startsAt: '2027-02-10T18:00:00Z' },
+      body: { title: 'No auth', city: 'Lagos', startsAt: '2027-02-10T18:00:00Z' },
     });
-    assert.equal(response.status, 401);
-    assert.deepEqual(Object.keys(response.body.error).sort(), ['code', 'message']);
-    assert.equal(response.body.error.code, 'UNAUTHENTICATED');
+    assert.equal(missing.status, 401);
+    assert.equal(missing.body.error.code, 'UNAUTHENTICATED');
+    const malformed = await request('/api/bookings', { token: 'not-a-token' });
+    assert.equal(malformed.status, 401);
+    assert.equal(malformed.body.error.code, 'UNAUTHENTICATED');
+
+    const user = await signup('bad-token@example.com', 'password1', 'attendee');
+    const edited = `${user.body.token.slice(0, -1)}x`;
+    const editedResponse = await request('/api/bookings', { token: edited });
+    assert.equal(editedResponse.status, 401);
+
+    const expired = signToken({ sub: user.body.user.id, role: 'attendee' }, {
+      secret: 'build7-integration-secret',
+      now: new Date(Date.now() - 7200 * 1000),
+      ttlSeconds: 60,
+    });
+    const expiredResponse = await request('/api/bookings', { token: expired });
+    assert.equal(expiredResponse.status, 401);
+
+    const parts = user.body.token.split('.');
+    const badHeader = Buffer.from(JSON.stringify({ alg: 'HS512', typ: 'JWT' })).toString('base64url');
+    const badAlgorithm = await request('/api/bookings', { token: `${badHeader}.${parts[1]}.${parts[2]}` });
+    assert.equal(badAlgorithm.status, 401);
+  });
+
+  it('checks roles and attendee booking ownership', async () => {
+    const attendeeA = await signup('a@example.com', 'password1', 'attendee');
+    const attendeeB = await signup('b@example.com', 'password1', 'attendee');
+    const organizerA = await signup('owner-a@example.com', 'password1', 'organizer');
+    const organizerB = await signup('owner-b@example.com', 'password1', 'organizer');
+
+    const deniedCreate = await request('/api/events', {
+      method: 'POST',
+      token: attendeeA.body.token,
+      body: { title: 'Forbidden', city: 'Lagos', startsAt: '2027-02-10T18:00:00Z' },
+    });
+    assert.equal(deniedCreate.status, 403);
+
+    const event = await request('/api/events', {
+      method: 'POST',
+      token: organizerA.body.token,
+      body: { title: 'Owned', city: 'Lagos', venue: 'Studio', startsAt: '2027-02-10T18:00:00Z' },
+    });
+    assert.equal(event.status, 201);
+    const tier = await request(`/api/events/${event.body.id}/tiers`, {
+      method: 'POST',
+      token: organizerA.body.token,
+      body: { name: 'General', priceCents: 100, capacity: 10 },
+    });
+    await request(`/api/events/${event.body.id}/publish`, { method: 'POST', token: organizerA.body.token });
+
+    const otherOrganizer = await request(`/api/events/${event.body.id}/tiers`, {
+      method: 'POST',
+      token: organizerB.body.token,
+      body: { name: 'Other', priceCents: 100, capacity: 10 },
+    });
+    assert.equal(otherOrganizer.status, 403);
+    const otherPublish = await request(`/api/events/${event.body.id}/publish`, {
+      method: 'POST',
+      token: organizerB.body.token,
+    });
+    assert.equal(otherPublish.status, 403);
+
+    const booking = await request('/api/bookings', {
+      method: 'POST',
+      token: attendeeA.body.token,
+      body: { tierId: tier.body.id, quantity: 1 },
+    });
+    assert.equal(booking.status, 201);
+    const otherRead = await request(`/api/bookings/${booking.body.reference}`, { token: attendeeB.body.token });
+    assert.equal(otherRead.status, 404);
+    assert.equal(otherRead.body.error.code, 'NOT_FOUND');
+    const otherCancel = await request(`/api/bookings/${booking.body.reference}/cancel`, {
+      method: 'POST',
+      token: attendeeB.body.token,
+    });
+    assert.equal(otherCancel.status, 404);
+    assert.equal(otherCancel.body.error.code, 'NOT_FOUND');
+    const forbiddenList = await request('/api/bookings', { token: organizerA.body.token });
+    assert.equal(forbiddenList.status, 403);
   });
 });

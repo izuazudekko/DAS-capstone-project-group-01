@@ -1,13 +1,17 @@
-import { loadConfig } from './config.js';
+import { loadAuthConfig, loadConfig } from './config.js';
 import { createApp } from './http/app.js';
 import { createSqliteRepository } from './repositories/sqlite.js';
 import { DEFAULT_DB_PATH } from './db/connection.js';
 
 const config = loadConfig();
+const authConfig = loadAuthConfig();
 const repository = createSqliteRepository({
   dbPath: process.env.DB_PATH ?? DEFAULT_DB_PATH,
 });
-const { server } = createApp({ repository });
+const { server } = createApp({
+  repository,
+  ...authConfig,
+});
 
 server.listen(config.port, config.host, () => {
   console.log(

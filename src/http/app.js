@@ -10,6 +10,8 @@ import { createSqliteRepository } from '../repositories/sqlite.js';
 import { createRouter } from './router.js';
 import { registerApiRoutes } from './routers.js';
 import { openApiDocument } from './openapi.js';
+import { createAuthService } from '../services/authService.js';
+import { registerAuthRoutes } from '../routes/auth.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
 const MAX_JSON_BYTES = 1_048_576; // 1 MiB
@@ -35,6 +37,8 @@ const STATUS_BY_ERROR_CODE = Object.freeze({
   [ERROR_CODES.SOLD_OUT]: 409,
   [ERROR_CODES.ALREADY_CANCELLED]: 409,
   [ERROR_CODES.CONFLICT]: 409,
+  [ERROR_CODES.EMAIL_TAKEN]: 409,
+  [ERROR_CODES.INVALID_CREDENTIALS]: 401,
 });
 
 /**
@@ -202,12 +206,28 @@ export function createApp(options = {}) {
     paymentGateway,
     ...(options.now ? { now: options.now } : {}),
   });
+  const tokenSecret = options.tokenSecret;
+  const authService = createAuthService({
+    repository,
+    tokenSecret,
+    ...(options.tokenTtlSeconds === undefined
+      ? {}
+      : { tokenTtlSeconds: options.tokenTtlSeconds }),
+    ...(options.now ? { now: options.now } : {}),
+  });
+  const guardNow = () => options.now ? options.now() : new Date();
 
   router.get('/health', (_req, res) => {
     sendJson(res, 200, { status: 'ok' });
   });
   router.get('/openapi.json', () => ({ status: 200, body: openApiDocument }));
-  registerApiRoutes(router, { eventService, bookingService });
+  registerAuthRoutes(router, { authService });
+  registerApiRoutes(router, {
+    eventService,
+    bookingService,
+    tokenSecret,
+    now: guardNow,
+  });
 
   const server = http.createServer(async (req, res) => {
     try {

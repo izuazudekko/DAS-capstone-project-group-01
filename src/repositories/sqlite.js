@@ -55,13 +55,14 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
   return {
     async insertUser(user) {
       db.prepare(
-        `INSERT INTO users (id, email, name, role, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO users (id, email, name, role, password_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       ).run(
         user.id,
         user.email,
         user.name ?? null,
         user.role ?? 'attendee',
+        user.passwordHash ?? '',
         user.createdAt ?? new Date().toISOString(),
       );
       return this.findUserById(user.id);
@@ -75,6 +76,7 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
         email: row.email,
         name: row.name,
         role: row.role,
+        passwordHash: row.password_hash,
         createdAt: row.created_at,
       };
     },
@@ -87,6 +89,7 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
         email: row.email,
         name: row.name,
         role: row.role,
+        passwordHash: row.password_hash,
         createdAt: row.created_at,
       };
     },
