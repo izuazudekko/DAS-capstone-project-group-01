@@ -9,12 +9,17 @@ Set a signing secret before starting:
 TOKEN_SECRET='replace-with-a-long-random-secret' npm start
 ```
 
-## Sign up as an organizer
+## Organizer accounts
+
+Public signup creates attendee accounts only. This application does not provide
+a public organizer-creation endpoint; organizer accounts must be provisioned
+through a trusted administrative process. After provisioning, log in with that
+account to receive an organizer token.
 
 ```sh
-curl -i -X POST http://127.0.0.1:3000/api/auth/signup \
+curl -i -X POST http://127.0.0.1:3000/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"organizer@example.com","password":"password123","role":"organizer"}'
+  -d '{"email":"organizer@example.com","password":"password123"}'
 ```
 
 Copy the returned `token` into `ORGANIZER_TOKEN`.

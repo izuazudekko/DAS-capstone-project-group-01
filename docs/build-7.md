@@ -34,6 +34,9 @@ after one hour by default and can be overridden with a positive whole-number
 
 The role is optional for signup and defaults to `attendee`. Passwords are never
 stored or returned by the application; only a random-salt `scrypt` hash is saved.
+Public signup does not create organizer or staff accounts. This build has no
+public organizer-creation route; those accounts must be provisioned through a
+trusted administrative process before they can log in.
 
 ### Login
 

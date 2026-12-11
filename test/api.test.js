@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/http/app.js';
+import { hashPassword } from '../src/lib/password.js';
 import { signToken } from '../src/lib/token.js';
 
 describe('Build 7 API integration', () => {
@@ -41,18 +42,37 @@ describe('Build 7 API integration', () => {
     });
   }
 
-  it('signs up, logs in, creates and publishes, books, pays and cancels', async () => {
-    const organizer = await signup('organizer@example.com', 'password1', 'organizer');
-    assert.equal(organizer.status, 201);
-    assert.equal(organizer.body.user.role, 'organizer');
-    assert.equal(typeof organizer.body.token, 'string');
+  async function provisionOrganizer(email, password = 'password1') {
+    await app.repository.insertUser({
+      id: `test-organizer-${email}`,
+      email,
+      name: null,
+      role: 'organizer',
+      passwordHash: await hashPassword(password),
+      createdAt: new Date().toISOString(),
+    });
+    const login = await request('/api/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    });
+    assert.equal(login.status, 200);
+    assert.equal(login.body.user.role, 'organizer');
+    return login;
+  }
 
-    const duplicate = await signup('organizer@example.com', 'password1', 'organizer');
-    assert.equal(duplicate.status, 409);
-    assert.equal(duplicate.body.error.code, 'EMAIL_TAKEN');
+  it('signs up, logs in, creates and publishes, books, pays and cancels', async () => {
+    const publicOrganizer = await signup('public-organizer@example.com', 'password1', 'organizer');
+    assert.equal(publicOrganizer.status, 400);
+    assert.equal(publicOrganizer.body.error.code, 'VALIDATION');
+
+    const organizer = await provisionOrganizer('organizer@example.com');
 
     const attendee = await signup('attendee@example.com', 'password1', 'attendee');
     assert.equal(attendee.status, 201);
+    assert.equal(attendee.body.user.role, 'attendee');
+    const duplicate = await signup('attendee@example.com', 'password1', 'attendee');
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.body.error.code, 'EMAIL_TAKEN');
     const currentUser = await request('/api/auth/me', { token: attendee.body.token });
     assert.equal(currentUser.status, 200);
     assert.equal(currentUser.body.id, attendee.body.user.id);
@@ -143,8 +163,8 @@ describe('Build 7 API integration', () => {
   it('checks roles and attendee booking ownership', async () => {
     const attendeeA = await signup('a@example.com', 'password1', 'attendee');
     const attendeeB = await signup('b@example.com', 'password1', 'attendee');
-    const organizerA = await signup('owner-a@example.com', 'password1', 'organizer');
-    const organizerB = await signup('owner-b@example.com', 'password1', 'organizer');
+    const organizerA = await provisionOrganizer('owner-a@example.com');
+    const organizerB = await provisionOrganizer('owner-b@example.com');
 
     const deniedCreate = await request('/api/events', {
       method: 'POST',
