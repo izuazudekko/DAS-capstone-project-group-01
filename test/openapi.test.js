@@ -46,6 +46,14 @@ describe('Build 7 OpenAPI document', () => {
     assert.deepEqual(operations.map(({ method, path }) => `${method} ${path}`).sort(), expected.sort());
   });
 
+  it('documents public signup as attendee-only', () => {
+    const role = openApiDocument.paths['/api/auth/signup'].post.requestBody.content[
+      'application/json'
+    ].schema.properties.role;
+    assert.deepEqual(role.enum, ['attendee']);
+    assert.equal(role.default, 'attendee');
+  });
+
   it('points every $ref at a defined schema', () => {
     const refs = JSON.stringify(openApiDocument).match(/#\/components\/schemas\/\w+/g) ?? [];
     for (const target of refs) {

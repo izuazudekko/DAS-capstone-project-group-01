@@ -64,7 +64,7 @@ export const openApiDocument = {
             properties: {
               email: { type: 'string', format: 'email' },
               password: { type: 'string', minLength: 8 },
-              role: { type: 'string', enum: ['attendee', 'organizer', 'staff'] },
+              role: { type: 'string', enum: ['attendee'], default: 'attendee' },
             },
           }),
         },
