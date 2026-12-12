@@ -48,3 +48,38 @@ npm start
 - Never commit secrets, passwords, or `.env` files.
 - Money is always stored and calculated in **Naira's smallest unit: whole kobo** (non-negative integers, 100 kobo = ₦1.00), never decimals.
 - You are responsible for every line in the repository.
+## Debugging Exercise – Preventing Overselling
+
+Problem: Multiple users could attempt to book the last available seat at the same time, potentially causing the workshop to become oversold.
+
+Investigation: I used the overselling demonstration script to send 50 booking requests simultaneously for a workshop with only one available seat.
+
+Solution: The booking system uses an atomic reserveSeats() operation in the repository. This ensures that only one request can successfully reserve the remaining seat.
+
+Testing: I ran npm.cmd run oversell.
+
+Result:
+
+Successful bookings: 1
+
+SOLD_OUT results: 49
+
+Seats sold: 1
+
+Capacity: 1
+
+The test confirmed that the system prevents overselling when multiple booking requests happen simultaneously.
+## Benchmark Results – Array.find() and Map.get()
+
+**Purpose:** Compare the performance of `Array.find()` and `Map.get()` when looking up reservations.
+
+**Test setup:**
+- Dataset size: 100,000 reservations
+- Lookup sample: 500 reference lookups
+
+**Results:**
+- `Array.find()` (O(n)): 497.784 ms
+- `Map.get()` (O(1)): 0.335 ms
+- `Map.get()` was 1,486.4x faster.
+
+**Conclusion:** `Map.get()` performed significantly faster than `Array.find()` because it provides constant-time lookups on average, while `Array.find()` scans through the array.

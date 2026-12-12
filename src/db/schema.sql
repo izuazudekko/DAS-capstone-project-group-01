@@ -42,10 +42,12 @@ CREATE TABLE IF NOT EXISTS bookings (
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'paid', 'cancelled', 'refunded', 'checked_in')),
   created_at TEXT NOT NULL,
-  charge_id TEXT,
+    charge_id TEXT,
   paid_at TEXT,
   cancelled_at TEXT,
+  refund_id TEXT,
+  refunded_at TEXT,
   FOREIGN KEY (user_id) REFERENCES users(id),
   FOREIGN KEY (event_id) REFERENCES events(id),
   FOREIGN KEY (tier_id) REFERENCES ticket_tiers(id)
-);
+); 

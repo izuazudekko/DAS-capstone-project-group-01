@@ -146,3 +146,33 @@ Record every significant prompt used during each Build, what was generated, what
     API accepts it as required, and the browser signup form exposes it because
     the specification names three roles, while staff has no separate Build 7
     page or capabilities.
+## Build 8 — Expiry, Refunds, Waitlists, and Testing
+
+### Entry 1: Build 8 Implementation and Verification
+
+- **What I asked**:
+  Implement booking expiry, scheduled jobs, refund handling, FIFO waitlists, and tests for Build 8.
+
+- **What came back**:
+  - Added unpaid booking expiry after 15 minutes.
+  - Added a scheduled expiry job.
+  - Added refund handling and duplicate cancellation protection.
+  - Added FIFO waitlist offer expiry tests.
+  - Used atomic seat reservation to prevent overselling.
+
+- **What was wrong / what I checked**:
+  - Verified that bookings expire and seats return correctly.
+  - Verified that duplicate cancellations are rejected.
+  - Verified FIFO waitlist ordering and offer expiry.
+  - Ran all four verification commands successfully.
+  - All 68 tests passed.
+  - Overselling test produced 1 successful booking and 49 `SOLD_OUT` results.
+  - Benchmark: `Map.get()` was 1,468.2x faster than `Array.find()`.
+
+- **What I changed**:
+  - Added expiry service, scheduled job, refund handling, and waitlist expiry tests.
+  - Updated benchmark documentation.
+
+- **What I was unsure about**:
+  - Time-based refund rules still need confirmation.
+  - Waitlist functionality is not yet connected to the SQLite API.

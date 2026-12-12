@@ -40,6 +40,8 @@ function bookingFromRow(row) {
     chargeId: row.charge_id ?? undefined,
     paidAt: row.paid_at ?? undefined,
     cancelledAt: row.cancelled_at ?? undefined,
+    refundId: row.refund_id ?? undefined,
+    refundedAt: row.refunded_at ?? undefined,
   };
 }
 
@@ -178,14 +180,45 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
       ).run(quantity, tierId, quantity);
       return result.changes === 1;
     },
+    async expirePendingBooking(booking, cancelledAt) {
+      const expire = db.transaction(() => {
+        const result = db.prepare(
+          `UPDATE bookings
+           SET status = 'cancelled', cancelled_at = ?
+           WHERE reference = ? AND status = 'pending'`,
+        ).run(cancelledAt, booking.reference);
+
+        if (result.changes !== 1) {
+          return undefined;
+        }
+
+        const released = db.prepare(
+          `UPDATE ticket_tiers
+           SET sold = sold - ?
+           WHERE id = ? AND sold >= ?`,
+        ).run(booking.quantity, booking.tierId, booking.quantity);
+
+        if (released.changes !== 1) {
+          throw new Error('Could not release seats for expired booking.');
+        }
+
+        return bookingFromRow(
+          db.prepare('SELECT * FROM bookings WHERE reference = ?')
+            .get(booking.reference),
+        );
+      });
+
+      return expire();
+    },
 
     async insertBooking(booking) {
       ensureUser(booking.userId);
       db.prepare(
-        `INSERT INTO bookings (
-           id, reference, user_id, event_id, tier_id, quantity,
-           amount_cents, status, created_at, charge_id, paid_at, cancelled_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO bookings (
+      id, reference, user_id, event_id, tier_id, quantity,
+      amount_cents, status, created_at, charge_id, paid_at, cancelled_at,
+      refund_id, refunded_at
+      ) VALUES (?, ?, ?,  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         booking.id,
         booking.reference,
@@ -199,11 +232,13 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
         booking.chargeId ?? null,
         booking.paidAt ?? null,
         booking.cancelledAt ?? null,
+        booking.refundId ?? null,
+        booking.refundedAt ?? null,
       );
       return this.findBookingByReference(booking.reference);
     },
 
-    async findBookingByReference(reference) {
+       async findBookingByReference(reference) {
       return bookingFromRow(
         db.prepare('SELECT * FROM bookings WHERE reference = ?').get(reference),
       );
@@ -211,7 +246,9 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
 
     async listBookingsForUser(userId) {
       return db
-        .prepare('SELECT * FROM bookings WHERE user_id = ? ORDER BY created_at DESC')
+        .prepare(
+          'SELECT * FROM bookings WHERE user_id = ? ORDER BY created_at DESC',
+        )
         .all(userId)
         .map(bookingFromRow);
     },
@@ -219,16 +256,25 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
     async updateBooking(booking) {
       db.prepare(
         `UPDATE bookings
-         SET status = ?, charge_id = ?, paid_at = ?, cancelled_at = ?
+         SET status = ?, charge_id = ?, paid_at = ?, cancelled_at = ?,
+             refund_id = ?, refunded_at = ?
          WHERE reference = ?`,
       ).run(
         booking.status,
         booking.chargeId ?? null,
         booking.paidAt ?? null,
         booking.cancelledAt ?? null,
+        booking.refundId ?? null,
+        booking.refundedAt ?? null,
         booking.reference,
       );
       return this.findBookingByReference(booking.reference);
+    },
+      async listPendingBookings() {
+      return db
+        .prepare("SELECT * FROM bookings WHERE status = 'pending' ORDER BY created_at ASC")
+        .all()
+        .map(bookingFromRow);
     },
 
     close() {

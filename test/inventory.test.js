@@ -9,6 +9,7 @@ import {
   createStore,
   createWorkshop,
   dequeueWaitlist,
+  expireWaitlistOffers,
   findReservationByReference,
   joinWaitlist,
   listWorkshopSummaries,
@@ -316,18 +317,79 @@ describe('S06, S07 & S08: Bookings, cancellations, and FIFO waitlist (Build 1)',
     const cancelled = cancelReservation(store, booking.reference);
     assert.equal(cancelled.reservation.status, 'cancelled');
     assert.equal(tier.sold, 0);
-    assert.equal(cancelled.seatsAvailable, 2);
+    assert.equal(cancelled.seatsAvailable, 1);
     assert.equal(cancelled.nextInWaitlist.makerName, 'Dapo');
 
     assert.throws(
       () => cancelReservation(store, booking.id),
       (err) => err instanceof DomainError && err.code === ERROR_CODES.ALREADY_CANCELLED
     );
-    assert.equal(tier.seatsAvailable, 2);
-
+    assert.equal(tier.seatsAvailable, 1);
     assert.equal(peekWaitlist(store, tier.id).makerName, 'Dapo');
     assert.equal(dequeueWaitlist(store, tier.id).makerName, 'Dapo');
     assert.equal(dequeueWaitlist(store, tier.id).makerName, 'Zainab');
-    assert.equal(dequeueWaitlist(store, tier.id), null);
+       assert.equal(dequeueWaitlist(store, tier.id), null);
+  });
+
+  it('expires a waitlist offer after 15 minutes and offers seats to the next maker', () => {
+    const store = createStore();
+    const workshop = createWorkshop(store, {
+      title: 'Pottery Workshop',
+      instructorName: 'Amaka',
+      city: 'Lagos',
+      studio: 'Clay Studio',
+      startsAt: '2026-12-22T14:00:00Z',
+    });
+
+    const tier = addTier(store, workshop.id, {
+      name: 'Studio Pass',
+      priceKobo: 950_000,
+      capacity: 2,
+    });
+
+    publishWorkshop(store, workshop.id);
+
+    const booking = bookSeats(store, {
+      workshopId: workshop.id,
+      tierId: tier.id,
+      makerName: 'Kemi',
+      quantity: 2,
+    });
+
+    joinWaitlist(store, {
+      workshopId: workshop.id,
+      tierId: tier.id,
+      makerName: 'Dapo',
+      seatsRequested: 1,
+    });
+
+    joinWaitlist(store, {
+      workshopId: workshop.id,
+      tierId: tier.id,
+      makerName: 'Zainab',
+      seatsRequested: 1,
+    });
+
+    const cancelled = cancelReservation(store, booking.reference);
+    const firstOffer = cancelled.offer;
+
+    assert.equal(firstOffer.makerName, 'Dapo');
+    assert.equal(firstOffer.status, 'active');
+
+    const beforeExpiry = new Date(
+      new Date(firstOffer.expiresAt).getTime() - 1
+    );
+
+    assert.deepEqual(expireWaitlistOffers(store, beforeExpiry), []);
+    assert.equal(firstOffer.status, 'active');
+
+    const expiryTime = new Date(firstOffer.expiresAt);
+    const results = expireWaitlistOffers(store, expiryTime);
+
+    assert.equal(results.length, 1);
+    assert.equal(firstOffer.status, 'expired');
+    assert.equal(results[0].nextOffer.makerName, 'Zainab');
+    assert.equal(results[0].nextOffer.status, 'active');
+    assert.equal(tier.seatsAvailable, 1);
   });
 });

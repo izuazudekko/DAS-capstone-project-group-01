@@ -77,6 +77,33 @@ export function createMemoryRepository() {
       tier.sold -= quantity;
       return true;
     },
+    async expirePendingBooking(booking, cancelledAt) {
+      const existing = bookings.get(booking.reference);
+
+      // Only expire a booking that is still pending.
+      if (!existing || existing.status !== 'pending') {
+        return undefined;
+      }
+
+      const tier = tiers.get(existing.tierId);
+
+      if (!tier || tier.sold < existing.quantity) {
+        throw new Error('Could not release seats for expired booking.');
+      }
+
+      // Cancel the booking and return its seats.
+      tier.sold -= existing.quantity;
+
+      const expired = {
+        ...existing,
+        status: 'cancelled',
+        cancelledAt,
+      };
+
+      bookings.set(existing.reference, expired);
+
+      return copy(expired);
+    },
 
     async insertBooking(booking) {
       bookings.set(booking.reference, copy(booking));
@@ -88,6 +115,12 @@ export function createMemoryRepository() {
     async listBookingsForUser(userId) {
       // Newest first, the same order as sqlite.js.
       return [...bookings.values()].filter((booking) => booking.userId === userId).reverse().map(copy);
+    },
+    async listPendingBookings() {
+      return [...bookings.values()]
+        .filter((booking) => booking.status === 'pending')
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .map(copy);
     },
     async updateBooking(booking) {
       bookings.set(booking.reference, copy(booking));

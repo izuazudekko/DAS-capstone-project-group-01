@@ -124,6 +124,22 @@ describe('Build 7 API integration', () => {
     });
     assert.equal(paid.status, 200);
     assert.equal(paid.body.status, 'paid');
+    const cancelled = await request(`/api/bookings/${booking.body.reference}/cancel`, {
+      method: 'POST',
+      token: attendee.body.token,
+    });
+
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.status, 'refunded');
+    assert.equal(app.paymentGateway.refundCount, 1);
+
+    const cancelledAgain = await request(`/api/bookings/${booking.body.reference}/cancel`, {
+      method: 'POST',
+      token: attendee.body.token,
+    });
+
+    assert.equal(cancelledAgain.status, 409);
+    assert.equal(app.paymentGateway.refundCount, 1);
 
     const mine = await request('/api/bookings', { token: attendee.body.token });
     assert.equal(mine.status, 200);

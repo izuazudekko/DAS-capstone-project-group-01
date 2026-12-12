@@ -124,17 +124,45 @@ export function createBookingService({ repository, paymentGateway, now = () => n
       return toPublicBooking(await repository.updateBooking(paid));
     },
 
-    async cancel(actorId, reference) {
-      const booking = await getOwnBooking(requireActor(actorId), reference);
-      assertTransition(booking.status, 'cancelled');
-      if (booking.status !== 'pending') {
-        // Cancelling a paid booking means a refund. That arrives in Build 8.
-        throw new DomainError('INVALID_STATE', 'Only unpaid bookings can be cancelled for now');
-      }
+   async cancel(actorId, reference) {
+  const booking = await getOwnBooking(requireActor(actorId), reference);
 
-      await repository.releaseSeats(booking.tierId, booking.quantity);
-      const cancelled = { ...booking, status: 'cancelled', cancelledAt: now().toISOString() };
-      return toPublicBooking(await repository.updateBooking(cancelled));
+  if (booking.status === 'pending') {
+    assertTransition(booking.status, 'cancelled');
+
+    await repository.releaseSeats(booking.tierId, booking.quantity);
+    const cancelled = {
+      ...booking,
+      status: 'cancelled',
+      cancelledAt: now().toISOString(),
+    };
+    return toPublicBooking(await repository.updateBooking(cancelled));
+  }
+
+  if (booking.status === 'paid') {
+    assertTransition(booking.status, 'refunded');
+
+    const refund = await paymentGateway.refund({
+      chargeId: booking.chargeId,
+      amountCents: booking.amountCents,
+      idempotencyKey: booking.reference,
+    });
+
+    if (refund.status !== 'succeeded') {
+      throw new DomainError('REFUND_FAILED', 'The refund could not be processed. Please try again.');
+    }
+
+    await repository.releaseSeats(booking.tierId, booking.quantity);
+
+    const refunded = {
+      ...booking,
+      status: 'refunded',
+      refundId: refund.refundId,
+      refundedAt: now().toISOString(),
+    };
+    return toPublicBooking(await repository.updateBooking(refunded));
+  }
+      throw new DomainError('INVALID_STATE', 'This booking cannot be cancelled.');
     },
   };
 }

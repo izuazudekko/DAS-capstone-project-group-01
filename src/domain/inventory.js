@@ -1,9 +1,11 @@
+
 import { DomainError, ERROR_CODES } from './errors.js';
 import { newId, newReference } from './ids.js';
 import { WaitlistQueue } from './waitlistQueue.js';
 
 const MIN_SEATS_PER_BOOKING = 1;
 const MAX_SEATS_PER_BOOKING = 10;
+const WAITLIST_OFFER_DURATION_MS = 15 * 60 * 1000;
 
 function requireStore(store) {
   if (
@@ -11,7 +13,8 @@ function requireStore(store) {
     !(store.workshops instanceof Map) ||
     !(store.reservationsById instanceof Map) ||
     !(store.reservationsByReference instanceof Map) ||
-    !(store.waitlists instanceof Map)
+    !(store.waitlists instanceof Map) ||
+    !(store.waitlistOffers instanceof Map)
   ) {
     throw new DomainError(ERROR_CODES.VALIDATION, 'Invalid booking store instance.');
   }
@@ -52,12 +55,14 @@ const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 function requireValidDateString(value, fieldName) {
   const trimmed = requireNonEmptyString(value, fieldName);
   const ms = Date.parse(trimmed);
+
   if (!Number.isFinite(ms)) {
     throw new DomainError(
       ERROR_CODES.VALIDATION,
       `${fieldName} must be a valid date string.`
     );
   }
+
   if (
     DATE_ONLY_PATTERN.test(trimmed) &&
     new Date(ms).toISOString().slice(0, 10) !== trimmed
@@ -67,45 +72,96 @@ function requireValidDateString(value, fieldName) {
       `${fieldName} is not a valid calendar date.`
     );
   }
+
   return trimmed;
 }
 
+// Gets a workshop or throws NOT_FOUND.
 function getWorkshopOrThrow(store, workshopId) {
   const id = requireNonEmptyString(workshopId, 'workshopId');
   const workshop = store.workshops.get(id);
+
   if (!workshop) {
-    throw new DomainError(ERROR_CODES.NOT_FOUND, `Workshop not found: ${id}`);
+    throw new DomainError(
+      ERROR_CODES.NOT_FOUND,
+      `Workshop not found: ${id}`
+    );
   }
+
   return workshop;
 }
 
+// Gets a workshop and one of its tiers or throws NOT_FOUND.
 function getWorkshopAndTierOrThrow(store, workshopId, tierId) {
   const workshop = getWorkshopOrThrow(store, workshopId);
-  const tid = requireNonEmptyString(tierId, 'tierId');
-  const tier = workshop.tiers.get(tid);
+  const id = requireNonEmptyString(tierId, 'tierId');
+  const tier = workshop.tiers.get(id);
+
   if (!tier) {
     throw new DomainError(
       ERROR_CODES.NOT_FOUND,
-      `Pass tier not found: ${tid} for workshop ${workshop.id}`
+      `Tier not found: ${id}`
     );
   }
+
   return { workshop, tier };
 }
 
 function getWaitlistOrThrow(store, tierId) {
   const tid = requireNonEmptyString(tierId, 'tierId');
   const queue = store.waitlists.get(tid);
+
   if (!queue) {
-    throw new DomainError(ERROR_CODES.NOT_FOUND, `Waitlist not found for tier: ${tid}`);
+    throw new DomainError(
+      ERROR_CODES.NOT_FOUND,
+      `Waitlist not found for tier: ${tid}`
+    );
   }
+
   return queue;
+}
+
+function createWaitlistOffer(store, tier, now = new Date()) {
+  const existingOffer = store.waitlistOffers.get(tier.id);
+
+  if (existingOffer) {
+    return existingOffer;
+  }
+
+  const waitlist = getWaitlistOrThrow(store, tier.id);
+  const entry = waitlist.peek();
+
+  if (!entry || tier.seatsAvailable < entry.seatsRequested) {
+    return null;
+  }
+
+  const offer = {
+    id: newId(),
+    workshopId: entry.workshopId,
+    tierId: entry.tierId,
+    waitlistEntryId: entry.id,
+    makerName: entry.makerName,
+    seatsRequested: entry.seatsRequested,
+    createdAt: now.toISOString(),
+    expiresAt: new Date(
+      now.getTime() + WAITLIST_OFFER_DURATION_MS
+    ).toISOString(),
+    status: 'active',
+  };
+
+  tier.seatsAvailable -= entry.seatsRequested;
+  store.waitlistOffers.set(tier.id, offer);
+
+  return offer;
 }
 
 function generateUniqueReference(reservationsByReference) {
   let reference = newReference();
+
   while (reservationsByReference.has(reference)) {
     reference = newReference();
   }
+
   return reference;
 }
 
@@ -115,7 +171,8 @@ function generateUniqueReference(reservationsByReference) {
  *   workshops: Map<string, object>,
  *   reservationsById: Map<string, object>,
  *   reservationsByReference: Map<string, object>,
- *   waitlists: Map<string, WaitlistQueue>
+ *   waitlists: Map<string, WaitlistQueue>,
+ *   waitlistOffers: Map<string, object>
  * }}
  */
 export function createStore() {
@@ -124,6 +181,7 @@ export function createStore() {
     reservationsById: new Map(),
     reservationsByReference: new Map(),
     waitlists: new Map(),
+    waitlistOffers: new Map(),
   };
 }
 
@@ -134,14 +192,24 @@ export function createStore() {
  */
 export function createWorkshop(store, input) {
   requireStore(store);
+
   if (!input || typeof input !== 'object') {
-    throw new DomainError(ERROR_CODES.VALIDATION, 'Workshop details are required.');
+    throw new DomainError(
+      ERROR_CODES.VALIDATION,
+      'Workshop details are required.'
+    );
   }
 
   const title = requireNonEmptyString(input.title, 'title');
-  const instructorName = requireNonEmptyString(input.instructorName, 'instructorName');
+  const instructorName = requireNonEmptyString(
+    input.instructorName,
+    'instructorName'
+  );
   const city = requireNonEmptyString(input.city, 'city');
-  const studio = requireNonEmptyString(input.studio ?? input.location, 'studio');
+  const studio = requireNonEmptyString(
+    input.studio ?? input.location,
+    'studio'
+  );
   const startsAt = requireValidDateString(input.startsAt, 'startsAt');
   const category =
     input.category === undefined
@@ -173,9 +241,14 @@ export function createWorkshop(store, input) {
  */
 export function addTier(store, workshopId, input) {
   requireStore(store);
+
   const workshop = getWorkshopOrThrow(store, workshopId);
+
   if (!input || typeof input !== 'object') {
-    throw new DomainError(ERROR_CODES.VALIDATION, 'Tier details are required.');
+    throw new DomainError(
+      ERROR_CODES.VALIDATION,
+      'Tier details are required.'
+    );
   }
 
   const name = requireNonEmptyString(input.name, 'name');
@@ -199,6 +272,7 @@ export function addTier(store, workshopId, input) {
 
   workshop.tiers.set(tier.id, tier);
   store.waitlists.set(tier.id, new WaitlistQueue());
+
   return tier;
 }
 
@@ -210,6 +284,7 @@ export function addTier(store, workshopId, input) {
  */
 export function publishWorkshop(store, workshopId) {
   requireStore(store);
+
   const workshop = getWorkshopOrThrow(store, workshopId);
 
   if (workshop.tiers.size === 0) {
@@ -230,8 +305,10 @@ export function publishWorkshop(store, workshopId) {
  */
 export function unpublishWorkshop(store, workshopId) {
   requireStore(store);
+
   const workshop = getWorkshopOrThrow(store, workshopId);
   workshop.status = 'draft';
+
   return workshop;
 }
 
@@ -240,7 +317,9 @@ export function unpublishWorkshop(store, workshopId) {
  * @param {object} workshop
  */
 export function toWorkshopSummary(workshop) {
-  const tiers = Array.from(workshop.tiers.values()).map((tier) => ({ ...tier }));
+  const tiers = Array.from(workshop.tiers.values()).map((tier) => ({
+    ...tier,
+  }));
 
   let minPriceKobo = null;
   let maxPriceKobo = null;
@@ -248,9 +327,11 @@ export function toWorkshopSummary(workshop) {
 
   for (const tier of tiers) {
     totalSeatsAvailable += tier.seatsAvailable;
+
     if (minPriceKobo === null || tier.priceKobo < minPriceKobo) {
       minPriceKobo = tier.priceKobo;
     }
+
     if (maxPriceKobo === null || tier.priceKobo > maxPriceKobo) {
       maxPriceKobo = tier.priceKobo;
     }
@@ -279,22 +360,33 @@ export function toWorkshopSummary(workshop) {
  */
 export function listWorkshopSummaries(store, options = {}) {
   requireStore(store);
+
   if (options === null || typeof options !== 'object') {
-    throw new DomainError(ERROR_CODES.VALIDATION, 'Listing options must be an object.');
+    throw new DomainError(
+      ERROR_CODES.VALIDATION,
+      'Listing options must be an object.'
+    );
   }
 
   const publishedOnly = options.publishedOnly ?? true;
+
   if (typeof publishedOnly !== 'boolean') {
-    throw new DomainError(ERROR_CODES.VALIDATION, 'publishedOnly must be a boolean.');
+    throw new DomainError(
+      ERROR_CODES.VALIDATION,
+      'publishedOnly must be a boolean.'
+    );
   }
 
   const summaries = [];
+
   for (const workshop of store.workshops.values()) {
     if (publishedOnly && workshop.status !== 'published') {
       continue;
     }
+
     summaries.push(toWorkshopSummary(workshop));
   }
+
   return summaries;
 }
 
@@ -306,8 +398,12 @@ export function listWorkshopSummaries(store, options = {}) {
  */
 export function bookSeats(store, input) {
   requireStore(store);
+
   if (!input || typeof input !== 'object') {
-    throw new DomainError(ERROR_CODES.VALIDATION, 'Booking details are required.');
+    throw new DomainError(
+      ERROR_CODES.VALIDATION,
+      'Booking details are required.'
+    );
   }
 
   const makerName = requireNonEmptyString(input.makerName, 'makerName');
@@ -338,7 +434,10 @@ export function bookSeats(store, input) {
   }
 
   const id = newId();
-  const reference = generateUniqueReference(store.reservationsByReference);
+  const reference = generateUniqueReference(
+    store.reservationsByReference
+  );
+
   const reservation = {
     id,
     reference,
@@ -355,6 +454,7 @@ export function bookSeats(store, input) {
 
   tier.sold += quantity;
   tier.seatsAvailable -= quantity;
+
   store.reservationsById.set(reservation.id, reservation);
   store.reservationsByReference.set(reservation.reference, reservation);
 
@@ -369,6 +469,7 @@ export function bookSeats(store, input) {
  */
 export function cancelReservation(store, idOrReference) {
   requireStore(store);
+
   const key = requireNonEmptyString(idOrReference, 'idOrReference');
 
   const reservation =
@@ -397,14 +498,18 @@ export function cancelReservation(store, idOrReference) {
 
   reservation.status = 'cancelled';
   reservation.cancelledAt = new Date().toISOString();
-  tier.sold -= reservation.quantity;
+
+    tier.sold -= reservation.quantity;
   tier.seatsAvailable += reservation.quantity;
 
   const waitlist = getWaitlistOrThrow(store, tier.id);
+  const offer = createWaitlistOffer(store, tier);
+
   return {
     reservation,
     seatsAvailable: tier.seatsAvailable,
     nextInWaitlist: waitlist.peek() ?? null,
+    offer,
   };
 }
 
@@ -415,7 +520,12 @@ export function cancelReservation(store, idOrReference) {
  */
 export function findReservationByReference(store, reference) {
   requireStore(store);
-  const normalized = requireNonEmptyString(reference, 'reference').toUpperCase();
+
+  const normalized = requireNonEmptyString(
+    reference,
+    'reference'
+  ).toUpperCase();
+
   return store.reservationsByReference.get(normalized) ?? null;
 }
 
@@ -426,11 +536,16 @@ export function findReservationByReference(store, reference) {
  */
 export function joinWaitlist(store, input) {
   requireStore(store);
+
   if (!input || typeof input !== 'object') {
-    throw new DomainError(ERROR_CODES.VALIDATION, 'Waitlist details are required.');
+    throw new DomainError(
+      ERROR_CODES.VALIDATION,
+      'Waitlist details are required.'
+    );
   }
 
   const makerName = requireNonEmptyString(input.makerName, 'makerName');
+
   const seatsRequested =
     input.seatsRequested === undefined
       ? 1
@@ -455,6 +570,7 @@ export function joinWaitlist(store, input) {
   }
 
   const queue = getWaitlistOrThrow(store, tier.id);
+
   const entry = {
     id: newId(),
     workshopId: workshop.id,
@@ -465,6 +581,7 @@ export function joinWaitlist(store, input) {
   };
 
   const position = queue.enqueue(entry);
+
   return { entry, position };
 }
 
@@ -475,6 +592,7 @@ export function joinWaitlist(store, input) {
  */
 export function peekWaitlist(store, tierId) {
   requireStore(store);
+
   const queue = getWaitlistOrThrow(store, tierId);
   return queue.peek() ?? null;
 }
@@ -486,6 +604,43 @@ export function peekWaitlist(store, tierId) {
  */
 export function dequeueWaitlist(store, tierId) {
   requireStore(store);
+
   const queue = getWaitlistOrThrow(store, tierId);
   return queue.dequeue() ?? null;
+}
+
+/**
+ * Expires waitlist offers and gives available seats to the next maker.
+ */
+export function expireWaitlistOffers(store, now = new Date()) {
+  requireStore(store);
+
+  const expiredOffers = [];
+
+  for (const [tierId, offer] of store.waitlistOffers) {
+    if (new Date(offer.expiresAt) > now) continue;
+
+    const { tier } = getWorkshopAndTierOrThrow(
+      store,
+      offer.workshopId,
+      tierId
+    );
+
+    tier.seatsAvailable += offer.seatsRequested;
+    offer.status = 'expired';
+    store.waitlistOffers.delete(tierId);
+
+    const waitlist = getWaitlistOrThrow(store, tierId);
+    const firstEntry = waitlist.peek();
+
+    if (firstEntry?.id === offer.waitlistEntryId) {
+      waitlist.dequeue();
+    }
+
+    const nextOffer = createWaitlistOffer(store, tier, now);
+
+    expiredOffers.push({ offer, nextOffer });
+  }
+
+  return expiredOffers;
 }
