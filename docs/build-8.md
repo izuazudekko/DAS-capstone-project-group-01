@@ -24,7 +24,7 @@ npm.cmd run benchmark
 npm.cmd run oversell
 ```
 
-**Test results:** 68 tests passed, 0 failed.
+**Test results:** 79 tests passed, 0 failed.
 
 **Overselling results:**
 - Successful bookings: 1
@@ -38,7 +38,7 @@ npm.cmd run oversell
 - Map.get() was approximately 1,468.2 times faster.
 
 ## Limitations
-- The waitlist logic is tested in the in-memory system but is not connected to the SQLite API.
+- Waitlist entries and offers are now persisted through the SQLite repository and API.
 - The exact time-based refund policy still needs confirmation against the course requirements.
 
 ## Conclusion

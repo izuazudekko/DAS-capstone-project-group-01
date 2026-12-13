@@ -1,237 +1,204 @@
-import { workshops } from './data.js';
+import { api } from '/js/api.js';
+import { getToken, getUser } from '/js/session.js';
 
-const HOLD_SECONDS = 10 * 60;
-const $ = (s) => document.querySelector(s);
+const $ = (selector) => document.querySelector(selector);
 const naira = (kobo) =>
-  '\u20A6' + (kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const left = (t) => t.capacity - t.sold;
-const seatsLeft = (w) => w.tiers.reduce((n, t) => n + left(t), 0);
-const fromPrice = (w) => Math.min(...w.tiers.map((t) => t.priceCents));
-const when = (iso) => new Date(iso).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' });
-const announce = (msg) => { $('#status').textContent = msg; };
+  `\u20A6${(kobo / 100).toLocaleString('en-NG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+const announce = (message) => {
+  $('#status').textContent = message;
+};
 
-function el(tag, props = {}, ...kids) {
+function element(tag, properties = {}, ...children) {
   const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') node.className = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else node.setAttribute(k, v);
+  for (const [key, value] of Object.entries(properties)) {
+    if (key === 'class') node.className = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
   }
-  node.append(...kids);
+  node.append(...children);
   return node;
 }
 
-/* ---------- Browse and filter ---------- */
-function applyFilters(list, f) {
-  const out = list.filter((w) =>
-    (!f.q || `${w.title} ${w.venue}`.toLowerCase().includes(f.q)) &&
-    (!f.city || w.city === f.city) &&
-    (f.maxCents === null || fromPrice(w) <= f.maxCents) &&
-    (!f.onlyAvailable || seatsLeft(w) > 0));
-  out.sort(f.sort === 'price'
-    ? (a, b) => fromPrice(a) - fromPrice(b)
-    : (a, b) => a.startsAt.localeCompare(b.startsAt));
-  return out;
+let allEvents = [];
+let session = null;
+
+function seatsLeft(event) {
+  return (event.tiers || []).reduce(
+    (total, tier) => total + Math.max(0, tier.seatsLeft ?? tier.capacity - tier.sold),
+    0,
+  );
 }
 
-function card(w) {
-  const open = seatsLeft(w) > 0;
-  const btn = el('button', {
-    class: 'button', type: 'button',
-    'aria-label': `Book seats for ${w.title}`,
-    onclick: () => openCheckout(w),
-  }, open ? 'Book seats' : 'Sold out');
-  btn.disabled = !open;
-  return el('article', { class: 'card' },
-    el('h3', {}, w.title),
-    el('p', { class: 'meta' }, `${w.venue}, ${w.city} \u2022 From ${naira(fromPrice(w))}`),
-    el('p', {}, w.description),
-    el('p', { class: 'meta' }, `${when(w.startsAt)} \u2022 ${open ? seatsLeft(w) + ' seats left' : 'Sold out'}`),
-    btn);
+function earliestPrice(event) {
+  return Math.min(...(event.tiers || []).map((tier) => tier.priceCents));
 }
 
-function renderResults() {
-  const raw = $('#max').value;
-  const items = applyFilters(workshops, {
-    q: $('#q').value.trim().toLowerCase(),
-    city: $('#city').value,
-    maxCents: raw === '' ? null : Math.round(Number(raw) * 100),
-    onlyAvailable: $('#avail').checked,
-    sort: $('#sort').value,
+function renderEvents() {
+  const query = $('#q').value.trim();
+  const city = $('#city').value;
+  const maxNaira = $('#max').value;
+  const onlyAvailable = $('#avail').checked;
+  const sort = $('#sort').value;
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  if (city) params.set('city', city);
+  if (maxNaira !== '') params.set('maxPriceCents', String(Math.round(Number(maxNaira) * 100)));
+  if (onlyAvailable) params.set('onlyAvailable', 'true');
+  params.set('sort', sort);
+
+  api(`/api/events?${params}`).then((page) => {
+    allEvents = page.events || [];
+    const cards = allEvents.map((event) => {
+      const open = seatsLeft(event) > 0;
+      const button = element('button', {
+        class: 'button',
+        type: 'button',
+        onclick: () => openCheckout(event),
+      }, open ? 'Book seats' : 'Sold out');
+      button.disabled = !open;
+      return element('article', { class: 'card' },
+        element('h3', {}, event.title),
+        element('p', { class: 'meta' },
+          `${event.venue}, ${event.city} \u2022 From ${naira(earliestPrice(event))}`),
+        element('p', {}, `${new Date(event.startsAt).toLocaleString('en-NG')}`),
+        element('p', { class: 'meta' },
+          open ? `${seatsLeft(event)} seats left` : 'Sold out'),
+        button,
+      );
+    });
+    $('#count').textContent = `${allEvents.length} workshop${allEvents.length === 1 ? '' : 's'} found`;
+    $('#results').replaceChildren(...cards);
+  }).catch((error) => {
+    $('#count').textContent = 'Could not load workshops.';
+    announce(error.message);
   });
-  $('#count').textContent = `${items.length} workshop${items.length === 1 ? '' : 's'} found`;
-  $('#results').replaceChildren(...items.map(card));
 }
 
-/* ---------- Checkout ---------- */
-let session = null; // { w, tierId, expiresAt, timerId }
-const currentTier = () => session.w.tiers.find((t) => t.id === session.tierId);
+function openCheckout(event) {
+  if (!getToken() || getUser()?.role !== 'attendee') {
+    window.location.href = '/login.html';
+    return;
+  }
+  const availableTiers = (event.tiers || []).filter((tier) =>
+    (tier.seatsLeft ?? tier.capacity - tier.sold) > 0);
+  if (availableTiers.length === 0) return;
 
-function stopTimer() {
-  if (session && session.timerId) { clearInterval(session.timerId); session.timerId = null; }
+  const tier = availableTiers[0];
+  session = {
+    event,
+    tierId: tier.id,
+    quantity: 1,
+  };
+
+  const tierInputs = availableTiers.map((option) =>
+    element('div', { class: 'tier' },
+      element('input', {
+        type: 'radio',
+        name: 'tier',
+        id: `tier-${option.id}`,
+        value: option.id,
+        onchange: () => {
+          session.tierId = option.id;
+          syncQuantity();
+        },
+        ...(option.id === tier.id ? { checked: '' } : {}),
+      }),
+      element('label', { for: `tier-${option.id}` },
+        `${option.name} \u2013 ${naira(option.priceCents)}`),
+    ));
+
+  const form = element('form', { id: 'pay-form', onsubmit: pay },
+    element('fieldset', {}, element('legend', {}, 'Choose a ticket tier'), ...tierInputs),
+    element('div', { class: 'field' },
+      element('label', { for: 'qty' }, 'Number of seats'),
+      element('input', { id: 'qty', type: 'number', min: '1', value: '1', oninput: updateTotal })),
+    element('p', { class: 'total' }, 'Total: ', element('strong', { id: 'total' })),
+    element('div', { class: 'field' },
+      element('label', { for: 'payment-token' }, 'Mock payment token'),
+      element('input', { id: 'payment-token', value: 'tok_success', required: '' })),
+    element('p', { id: 'pay-error', class: 'errors', role: 'alert' }),
+    element('button', { class: 'button', type: 'submit' }, 'Pay now'),
+    element('button', {
+      class: 'button secondary',
+      type: 'button',
+      onclick: closeCheckout,
+    }, 'Cancel'),
+  );
+
+  $('#checkout').replaceChildren(
+    element('h2', { id: 'co-h' }, `Checkout: ${event.title}`),
+    element('p', { class: 'meta' }, `${event.venue}, ${event.city}`),
+    form,
+  );
+  $('#checkout').hidden = false;
+  syncQuantity();
+  updateTotal();
+  $('#checkout').focus();
+  announce(`Checkout opened for ${event.title}.`);
 }
 
-function field(id, label, attrs = {}) {
-  return el('div', { class: 'field' },
-    el('label', { for: id }, label),
-    el('input', { id, name: id, ...attrs }));
+function currentTier() {
+  return session.event.tiers.find((tier) => tier.id === session.tierId);
+}
+
+function syncQuantity() {
+  const tier = currentTier();
+  const max = Math.min(tier.seatsLeft ?? tier.capacity - tier.sold, 10);
+  $('#qty').max = String(max);
+  if (Number($('#qty').value) > max) $('#qty').value = String(max);
+  updateTotal();
 }
 
 function updateTotal() {
-  const qty = Number($('#qty').value) || 0;
-  $('#total').textContent = naira(currentTier().priceCents * qty);
-}
-
-function syncQty() {
-  const max = Math.min(left(currentTier()), 10);
-  $('#qty').max = String(max);
-  if (Number($('#qty').value) > max) $('#qty').value = String(max);
-}
-
-function buildCheckout() {
-  const { w } = session;
-  const tiers = w.tiers.map((t) => {
-    const radio = el('input', {
-      type: 'radio', name: 'tier', id: `tier-${t.id}`, value: t.id,
-      onchange: () => { session.tierId = t.id; syncQty(); updateTotal(); },
-    });
-    radio.checked = t.id === session.tierId;
-    radio.disabled = left(t) === 0;
-    return el('div', { class: 'tier' }, radio,
-      el('label', { for: `tier-${t.id}` },
-        `${t.name} \u2013 ${naira(t.priceCents)} (${left(t) ? left(t) + ' left' : 'sold out'})`));
-  });
-
-  const form = el('form', { id: 'pay-form', novalidate: '', onsubmit: pay },
-    el('fieldset', {}, el('legend', {}, 'Choose a ticket tier'), ...tiers),
-    field('qty', 'Number of seats (max 10)', { type: 'number', min: '1', max: '10', value: '1', oninput: updateTotal }),
-    el('p', { class: 'total' }, 'Total: ', el('strong', { id: 'total' })),
-    el('fieldset', {},
-      el('legend', {}, 'Mock card payment (no real charge)'),
-      field('holder', 'Name on card', { autocomplete: 'cc-name' }),
-      field('card', 'Card number', { inputmode: 'numeric', autocomplete: 'cc-number', placeholder: '4242 4242 4242 4242' }),
-      field('exp', 'Expiry (MM/YY)', { autocomplete: 'cc-exp', placeholder: '12/28' }),
-      field('cvv', 'CVV', { inputmode: 'numeric', maxlength: '3', autocomplete: 'cc-csc' })),
-    el('ul', { id: 'errors', class: 'errors', role: 'alert' }),
-    el('button', { class: 'button', type: 'submit' }, 'Pay now'),
-    el('button', { class: 'button secondary', type: 'button', onclick: closeCheckout }, 'Cancel'));
-
-  return el('div', {},
-    el('h2', { id: 'co-h' }, `Checkout: ${w.title}`),
-    el('p', { class: 'meta' }, `${w.venue}, ${w.city} \u2022 ${when(w.startsAt)}`),
-    el('p', { id: 'timer', role: 'timer', class: 'timer' }),
-    form);
-}
-
-function openCheckout(w) {
-  stopTimer();
-  session = {
-    w,
-    tierId: w.tiers.find((t) => left(t) > 0).id,
-    expiresAt: Date.now() + HOLD_SECONDS * 1000,
-    timerId: null,
-  };
-  const box = $('#checkout');
-  box.replaceChildren(buildCheckout());
-  box.hidden = false;
-  syncQty();
-  updateTotal();
-  session.timerId = setInterval(tick, 1000);
-  tick();
-  box.focus();
-  box.scrollIntoView({ behavior: 'smooth' });
-  announce(`Seats held for ${HOLD_SECONDS / 60} minutes.`);
+  if (!session) return;
+  const quantity = Number($('#qty').value) || 0;
+  $('#total').textContent = naira(currentTier().priceCents * quantity);
 }
 
 function closeCheckout() {
-  stopTimer();
   session = null;
   $('#checkout').hidden = true;
   $('#checkout').replaceChildren();
   $('#browse-h').focus();
 }
 
-function tick() {
-  const secs = Math.max(0, Math.ceil((session.expiresAt - Date.now()) / 1000));
-  const t = $('#timer');
-  if (!t) return;
-  if (secs === 60) announce('One minute left to pay.');
-  if (secs > 0) {
-    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
-    const ss = String(secs % 60).padStart(2, '0');
-    t.textContent = `Seats held for ${mm}:${ss}`;
-    return;
-  }
-  stopTimer();
-  t.textContent = 'Your hold expired.';
-  $('#pay-form').querySelectorAll('input, button[type=submit]').forEach((n) => { n.disabled = true; });
-  $('#checkout').append(el('button', {
-    class: 'button', type: 'button', onclick: () => openCheckout(session.w),
-  }, 'Start again'));
-  announce('Your seat hold expired.');
-}
-
-/* ---------- Mock payment ---------- */
-function luhn(num) {
-  let sum = 0, dbl = false;
-  for (let i = num.length - 1; i >= 0; i--) {
-    let d = Number(num[i]);
-    if (dbl) { d *= 2; if (d > 9) d -= 9; }
-    sum += d;
-    dbl = !dbl;
-  }
-  return sum % 10 === 0;
-}
-
-function validExpiry(v) {
-  const m = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(v);
-  return !!m && new Date(2000 + Number(m[2]), Number(m[1]), 1) > new Date();
-}
-
-function showErrors(errs) {
-  document.querySelectorAll('#pay-form input').forEach((i) => i.removeAttribute('aria-invalid'));
-  errs.forEach(([id]) => $('#' + id).setAttribute('aria-invalid', 'true'));
-  $('#errors').replaceChildren(...errs.map(([, msg]) => el('li', {}, msg)));
-}
-
-function pay(event) {
+async function pay(event) {
   event.preventDefault();
-  if (Date.now() >= session.expiresAt) return;
+  const quantity = Number($('#qty').value);
   const tier = currentTier();
-  const qty = Number($('#qty').value);
-  const maxQty = Math.min(left(tier), 10);
-  const num = $('#card').value.replace(/\s+/g, '');
-  const errs = [];
-  if (!Number.isInteger(qty) || qty < 1 || qty > maxQty) errs.push(['qty', `Choose between 1 and ${maxQty} seats.`]);
-  if (!$('#holder').value.trim()) errs.push(['holder', 'Enter the name on the card.']);
-  if (!/^\d{16}$/.test(num) || !luhn(num)) errs.push(['card', 'Enter a valid 16-digit card number.']);
-  if (!validExpiry($('#exp').value.trim())) errs.push(['exp', 'Enter a future expiry as MM/YY.']);
-  if (!/^\d{3}$/.test($('#cvv').value)) errs.push(['cvv', 'CVV must be 3 digits.']);
-  showErrors(errs);
-  if (errs.length) { $('#' + errs[0][0]).focus(); return; }
-  if (num === '4000000000000002') { // mock decline card
-    showErrors([['card', 'Payment declined. Try another card.']]);
-    $('#card').focus();
+  const max = Math.min(tier.seatsLeft ?? tier.capacity - tier.sold, 10);
+  const error = $('#pay-error');
+  error.textContent = '';
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > max) {
+    error.textContent = `Choose between 1 and ${max} seats.`;
+    $('#qty').focus();
     return;
   }
-  complete(tier, qty);
+  try {
+    const booking = await api('/api/bookings', {
+      method: 'POST',
+      body: { tierId: tier.id, quantity },
+    });
+    const paid = await api(`/api/bookings/${booking.reference}/pay`, {
+      method: 'POST',
+      body: { paymentToken: $('#payment-token').value.trim() || 'tok_success' },
+    });
+    $('#checkout').replaceChildren(
+      element('h2', { id: 'co-h' }, 'Booking confirmed'),
+      element('p', {}, `Reference ${paid.reference}: ${quantity} \u00D7 ${tier.name}. Paid ${naira(paid.amountCents)}.`),
+      element('a', { class: 'button', href: '/tickets.html' }, 'View my ticket'),
+      element('button', { class: 'button secondary', type: 'button', onclick: closeCheckout }, 'Back'),
+    );
+    announce(`Booking confirmed. Reference ${paid.reference}.`);
+    renderEvents();
+  } catch (paymentError) {
+    error.textContent = paymentError.message;
+  }
 }
 
-function complete(tier, qty) {
-  const total = tier.priceCents * qty;
-  const ref = 'CL-' + Math.random().toString(36).slice(2, 8).toUpperCase();
-  tier.sold += qty;
-  stopTimer();
-  $('#checkout').replaceChildren(el('div', {},
-    el('h2', { id: 'co-h' }, 'Booking confirmed'),
-    el('p', {}, `Reference ${ref}: ${qty} \u00D7 ${tier.name} for ${session.w.title}. Paid ${naira(total)}.`),
-    el('button', { class: 'button', type: 'button', onclick: closeCheckout }, 'Back to workshops')));
-  $('#checkout').focus();
-  renderResults();
-  announce(`Booking confirmed. Reference ${ref}.`);
-}
-
-/* ---------- Start ---------- */
-$('#filters').addEventListener('input', renderResults);
-$('#filters').addEventListener('submit', (e) => e.preventDefault());
-renderResults();
+$('#filters').addEventListener('input', renderEvents);
+$('#filters').addEventListener('submit', (event) => event.preventEvent?.() || event.preventDefault());
+renderEvents();

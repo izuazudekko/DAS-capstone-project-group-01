@@ -176,3 +176,54 @@ Record every significant prompt used during each Build, what was generated, what
 - **What I was unsure about**:
   - Time-based refund rules still need confirmation.
   - Waitlist functionality is not yet connected to the SQLite API.
+
+---
+
+## Build 9 — QR Check-in, CI, Security & Demo Readiness
+
+### Entry: Signed QR tickets and staff check-in
+
+- **What I asked**:
+  Implement signed HMAC-SHA256 ticket tokens, QR display for paid bookings, staff-only check-in, duplicate and forged rejection, security headers and rate limiting, CI, and Build 9 tests from the finished Build 8 state.
+- **What came back**:
+  - Ticket signing and verification helpers.
+  - Atomic SQLite check-in and `checked_at` tracking.
+  - Staff check-in API and browser page.
+  - Externalized browser scripts for CSP compatibility.
+  - CI workflow, environment template, and security checklist.
+- **What was wrong / what I checked**:
+  - The project did not contain `public/js/qr.js`, so a vendored QR entry-point was added and the tickets page calls only `QRCode`.
+  - Existing page inline scripts were externalized so the CSP remains strict.
+  - Existing Build 8 tests were run before and after the Build 9 changes.
+  - Build 9 tests cover signed payload privacy, forged codes, wrong events, wrong roles, duplicates, cancellations, and simultaneous scans.
+- **What I changed**:
+  - Added ticket and check-in services, repository atomic update, security middleware, rate limiters, and external page scripts.
+- **What I was unsure about**:
+  - Staff-to-event assignment is not represented by a separate database table, so the API accepts an event ID and rejects tickets whose booking event differs.
+
+### Post-audit integration corrections
+
+- **What was corrected**:
+  - Replaced the mock-only public homepage booking flow with live event search and API-backed booking/payment.
+  - Added SQLite waitlist entries and waitlist join/list/cancel/accept API endpoints.
+  - Added scheduled waitlist offer expiry alongside booking expiry.
+  - Added a comprehensive endpoint audit suite covering health, OpenAPI, static assets, authentication, bookings, waitlists and unknown routes.
+- **What remains environment-dependent**:
+  - GitHub Actions can only execute after a push or pull request reaches GitHub.
+
+### Runtime repair: booking button and expiry jobs
+
+- **What was wrong**:
+  - Available homepage buttons could receive an invalid disabled attribute and the checkout did not become clickable.
+  - `node:sqlite` `DatabaseSync` in this environment has no `transaction()` method.
+  - An existing SQLite database could lack refund/check-in columns that were only created for fresh databases.
+  - Compact ticket text initially exceeded the supported QR encoder size.
+- **What was changed**:
+  - Set `button.disabled` explicitly only when an event is sold out.
+  - Replaced `db.transaction()` calls with `BEGIN`, `COMMIT` and `ROLLBACK`.
+  - Added runtime migrations for `charge_id`, `paid_at`, `cancelled_at`, `refund_id`, `refunded_at` and `checked_at`.
+  - Switched ticket payload encoding to a compact binary reference/time format.
+- **What was verified**:
+  - `npm test` passes 79 tests.
+  - Live `/health`, `/`, `/api/events`, signup, login, booking, payment and tickets rendering were exercised.
+  - Live browser Pay now flow creates a pending booking and a paid booking with a QR canvas.

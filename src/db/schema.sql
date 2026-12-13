@@ -47,7 +47,24 @@ CREATE TABLE IF NOT EXISTS bookings (
   cancelled_at TEXT,
   refund_id TEXT,
   refunded_at TEXT,
+  checked_at TEXT,
   FOREIGN KEY (user_id) REFERENCES users(id),
   FOREIGN KEY (event_id) REFERENCES events(id),
   FOREIGN KEY (tier_id) REFERENCES ticket_tiers(id)
 ); 
+
+CREATE TABLE IF NOT EXISTS waitlist_entries (
+  id TEXT PRIMARY KEY,
+  tier_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK (quantity >= 1),
+  status TEXT NOT NULL DEFAULT 'waiting'
+    CHECK (status IN ('waiting', 'offered', 'accepted', 'expired', 'cancelled')),
+  created_at TEXT NOT NULL,
+  offered_at TEXT,
+  expires_at TEXT,
+  FOREIGN KEY (tier_id) REFERENCES ticket_tiers(id) ON DELETE CASCADE,
+  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id)
+);

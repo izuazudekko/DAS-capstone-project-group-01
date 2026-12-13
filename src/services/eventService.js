@@ -112,7 +112,13 @@ export function createEventService({ repository }) {
     async searchPublishedEvents(criteria = {}, sortBy = 'date') {
       const published = (await repository.listEvents()).filter((event) => event.status === 'published');
       const summaries = await Promise.all(
-        published.map(async (event) => summarizeEvent(event, await repository.listTiersForEvent(event.id))),
+        published.map(async (event) => {
+          const tiers = await repository.listTiersForEvent(event.id);
+          return {
+            ...summarizeEvent(event, tiers),
+            tiers: tiers.map((tier) => ({ ...tier, seatsLeft: tier.capacity - tier.sold })),
+          };
+        }),
       );
       return searchEvents(summaries, criteria, sortBy);
     },

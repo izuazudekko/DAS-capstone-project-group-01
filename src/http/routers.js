@@ -1,6 +1,7 @@
 // HTTP routes translate requests into service calls; business rules stay in
 // the services. Authentication is enforced with bearer tokens.
 import { requireRole } from './guards.js';
+import { DomainError, ERROR_CODES } from '../domain/errors.js';
 
 function toNumber(value) {
   return value === undefined || value === '' ? undefined : Number(value);
@@ -20,6 +21,8 @@ function searchCriteria(query) {
 export function registerApiRoutes(router, {
   eventService,
   bookingService,
+  checkinService,
+  waitlistService,
   tokenSecret,
   now,
 }) {
@@ -114,6 +117,42 @@ export function registerApiRoutes(router, {
       status: 200,
       body: await bookingService.getBooking(user.sub, params.reference),
     };
+  });
+
+  router.post('/api/checkin', async (request, _response, { readBody }) => {
+    requireRole(request, 'staff', guardOptions);
+    const input = await readBody();
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+      throw new DomainError(ERROR_CODES.VALIDATION, 'Request body must be a JSON object');
+    }
+    return {
+      status: 200,
+      body: await checkinService.checkIn(input.eventId, input.code ?? input.token),
+    };
+  });
+
+  router.post('/api/ticket-tiers/:id/waitlist', async (request, _response, { params, readBody }) => {
+    const user = requireRole(request, 'attendee', guardOptions);
+    const input = await readBody();
+    return {
+      status: 201,
+      body: await waitlistService.join(user.sub, params.id, input?.quantity),
+    };
+  });
+
+  router.get('/api/waitlist', async (request) => {
+    const user = requireRole(request, 'attendee', guardOptions);
+    return { status: 200, body: await waitlistService.listMine(user.sub) };
+  });
+
+  router.post('/api/waitlist/:id/cancel', async (request, _response, { params }) => {
+    const user = requireRole(request, 'attendee', guardOptions);
+    return { status: 200, body: await waitlistService.cancel(user.sub, params.id) };
+  });
+
+  router.post('/api/waitlist/:id/accept', async (request, _response, { params }) => {
+    const user = requireRole(request, 'attendee', guardOptions);
+    return { status: 200, body: await waitlistService.accept(user.sub, params.id) };
   });
 
   return router;

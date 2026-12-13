@@ -47,3 +47,21 @@ export function loadAuthConfig(env = process.env) {
 
   return { tokenSecret, tokenTtlSeconds };
 }
+
+export function loadTicketConfig(env = process.env) {
+  const ticketSecret =
+    env.TICKET_SECRET ??
+    env.TICKET_TOKEN_SECRET;
+  if (env.NODE_ENV === 'production' && !ticketSecret) {
+    throw new Error('TICKET_SECRET must be set in production.');
+  }
+  const loginSecret = [
+    env.TOKEN_SECRET,
+    env.JWT_SECRET,
+    env.SESSION_SECRET,
+  ].find((value) => typeof value === 'string' && value.trim() !== '');
+  if (env.NODE_ENV === 'production' && loginSecret && ticketSecret === loginSecret) {
+    throw new Error('TICKET_SECRET must be different from TOKEN_SECRET.');
+  }
+  return { ticketSecret };
+}

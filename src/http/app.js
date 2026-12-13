@@ -12,6 +12,10 @@ import { registerApiRoutes } from './routers.js';
 import { openApiDocument } from './openapi.js';
 import { createAuthService } from '../services/authService.js';
 import { registerAuthRoutes } from '../routes/auth.js';
+import { createCheckinService } from '../services/checkinService.js';
+import { applySecurityHeaders } from './securityHeaders.js';
+import { createRateLimiter } from '../lib/rateLimit.js';
+import { createWaitlistService } from '../services/waitlistService.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
 const MAX_JSON_BYTES = 1_048_576; // 1 MiB
@@ -40,6 +44,8 @@ const STATUS_BY_ERROR_CODE = Object.freeze({
   [ERROR_CODES.CONFLICT]: 409,
   [ERROR_CODES.EMAIL_TAKEN]: 409,
   [ERROR_CODES.INVALID_CREDENTIALS]: 401,
+  [ERROR_CODES.INVALID]: 400,
+  [ERROR_CODES.DUPLICATE]: 409,
 });
 
 /**
@@ -50,6 +56,7 @@ const STATUS_BY_ERROR_CODE = Object.freeze({
  */
 export function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
+  applySecurityHeaders(res);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
@@ -98,10 +105,14 @@ function sendError(res, error) {
       error: {
         code: error.code,
         message: error.message,
+        ...(error.details ? { details: error.details } : {}),
+        ...(error.details?.checkedAt ? { checkedAt: error.details.checkedAt } : {}),
       },
     });
     return;
   }
+
+  console.error('Unhandled HTTP server error:', error);
 
   // Never expose stack traces or raw internal error messages to clients.
   sendJson(res, 500, {
@@ -143,6 +154,7 @@ function resolveStaticPath(publicRoot, rawRequestPath) {
 }
 
 async function tryServeStatic(res, publicRoot, rawUrl) {
+  applySecurityHeaders(res);
   const { forbidden, filePath } = resolveStaticPath(publicRoot, rawUrl);
   if (forbidden || !filePath) {
     sendJson(res, 403, {
@@ -205,9 +217,22 @@ export function createApp(options = {}) {
   const bookingService = createBookingService({
     repository,
     paymentGateway,
+    ticketSecret: options.ticketSecret ?? process.env.TICKET_SECRET ?? process.env.TICKET_TOKEN_SECRET,
     ...(options.now ? { now: options.now } : {}),
   });
   const tokenSecret = options.tokenSecret;
+  const ticketSecret = options.ticketSecret ?? process.env.TICKET_SECRET ?? process.env.TICKET_TOKEN_SECRET;
+  const checkinService = createCheckinService({
+    repository,
+    ticketSecret,
+    ...(options.now ? { now: options.now } : {}),
+  });
+  const waitlistService = createWaitlistService({
+    repository,
+    ...(options.now ? { now: options.now } : {}),
+  });
+  const loginLimiter = options.loginLimiter ?? createRateLimiter();
+  const checkinLimiter = options.checkinLimiter ?? createRateLimiter();
   const authService = createAuthService({
     repository,
     tokenSecret,
@@ -226,6 +251,8 @@ export function createApp(options = {}) {
   registerApiRoutes(router, {
     eventService,
     bookingService,
+    checkinService,
+    waitlistService,
     tokenSecret,
     now: guardNow,
   });
@@ -235,6 +262,29 @@ export function createApp(options = {}) {
       const rawUrl = req.url ?? '/';
       const parsedUrl = new URL(rawUrl, 'http://localhost');
       const method = (req.method ?? 'GET').toUpperCase();
+
+      const ip =
+        typeof req.headers['x-forwarded-for'] === 'string'
+          ? req.headers['x-forwarded-for'].split(',')[0].trim()
+          : req.socket.remoteAddress ?? 'unknown';
+      if (method === 'POST' && parsedUrl.pathname === '/api/auth/login') {
+        const result = loginLimiter.consume(ip);
+        if (!result.allowed) {
+          sendJson(res, 429, {
+            error: { code: 'TOO_MANY_REQUESTS', message: 'Too many login attempts.' },
+          });
+          return;
+        }
+      }
+      if (method === 'POST' && parsedUrl.pathname === '/api/checkin') {
+        const result = checkinLimiter.consume(ip);
+        if (!result.allowed) {
+          sendJson(res, 429, {
+            error: { code: 'TOO_MANY_REQUESTS', message: 'Too many check-in attempts.' },
+          });
+          return;
+        }
+      }
 
       const matched = router.match(method, parsedUrl.pathname);
       if (matched) {
@@ -279,5 +329,14 @@ export function createApp(options = {}) {
     }
   });
 
-  return { server, router, repository, eventService, bookingService, paymentGateway };
+  return {
+    server,
+    router,
+    repository,
+    eventService,
+    bookingService,
+    checkinService,
+    waitlistService,
+    paymentGateway,
+  };
 }

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ticket check-in | CraftLab</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="hero">
+        <p class="eyebrow">CraftLab</p>
+        <h1>Staff ticket check-in</h1>
+        <nav><a href="/">Workshops</a> <a href="/login.html">Account</a></nav>
+      </header>
+      <section class="card">
+        <form id="checkin-form">
+          <div class="field">
+            <label for="event-id">Event ID (optional)</label>
+            <input id="event-id" />
+          </div>
+          <div class="field">
+            <label for="code">Ticket QR code or pasted token</label>
+            <textarea id="code" required></textarea>
+          </div>
+          <button class="button" type="submit">Check in</button>
+        </form>
+        <p id="result" role="status"></p>
+      </section>
+    </main>
+    <script type="module" src="/js/checkin.js"></script>
+  </body>
+</html>

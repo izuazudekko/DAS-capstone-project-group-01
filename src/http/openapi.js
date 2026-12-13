@@ -29,8 +29,8 @@ const errors = {
 export const openApiDocument = {
   openapi: '3.1.0',
   info: {
-    title: 'CraftLab Build 7 API',
-    version: '7.0.0',
+    title: 'CraftLab Build 9 API',
+    version: '9.0.0',
     description:
       'Authenticated event booking API. Send bearer tokens for protected routes. Prices are whole cents.',
   },
@@ -252,6 +252,65 @@ export const openApiDocument = {
         parameters: [bookingReference],
         security: bearerSecurity,
         responses: { 200: { description: 'Cancelled booking.', ...json(ref('Booking')) }, ...errors },
+      },
+    },
+    '/api/ticket-tiers/{id}/waitlist': {
+      post: {
+        summary: 'Join a sold-out tier waitlist',
+        parameters: [ { name: 'id', in: 'path', required: true, schema: { type: 'string' } } ],
+        security: bearerSecurity,
+        requestBody: { required: true, ...json({
+          type: 'object',
+          properties: { quantity: { type: 'integer', minimum: 1 } },
+        }) },
+        responses: { 201: { description: 'Waitlist entry created.', ...json({ type: 'object' }) }, ...errors },
+      },
+    },
+    '/api/waitlist': {
+      get: {
+        summary: 'List current attendee waitlist entries',
+        security: bearerSecurity,
+        responses: { 200: { description: 'Waitlist entries.', ...json({ type: 'array', items: { type: 'object' } }) }, ...errors },
+      },
+    },
+    '/api/waitlist/{id}/cancel': {
+      post: {
+        summary: 'Cancel a waitlist entry',
+        parameters: [ { name: 'id', in: 'path', required: true, schema: { type: 'string' } } ],
+        security: bearerSecurity,
+        responses: { 200: { description: 'Cancelled waitlist entry.', ...json({ type: 'object' }) }, ...errors },
+      },
+    },
+    '/api/waitlist/{id}/accept': {
+      post: {
+        summary: 'Accept a waitlist seat offer',
+        parameters: [ { name: 'id', in: 'path', required: true, schema: { type: 'string' } } ],
+        security: bearerSecurity,
+        responses: { 200: { description: 'Accepted waitlist entry.', ...json({ type: 'object' }) }, ...errors },
+      },
+    },
+    '/api/checkin': {
+      post: {
+        summary: 'Check in a paid booking',
+        security: bearerSecurity,
+        requestBody: {
+          required: true,
+          ...json({
+            type: 'object',
+            required: ['code'],
+            properties: {
+              code: { type: 'string' },
+              eventId: { type: 'string' },
+            },
+          }),
+        },
+        responses: {
+          200: { description: 'Ticket admitted.', ...json({ type: 'object' }) },
+          400: errors[400],
+          401: errors[401],
+          403: { description: 'Only staff may check in tickets.', ...json(ref('Error')) },
+          409: { description: 'Ticket was already used.', ...json(ref('Error')) },
+        },
       },
     },
   },

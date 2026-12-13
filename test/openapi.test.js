@@ -23,7 +23,7 @@ describe('Build 7 OpenAPI document', () => {
     }
   });
 
-  it('documents every Build 7 auth and application endpoint', () => {
+  it('documents every auth, booking, and check-in endpoint', () => {
     const expected = [
       'GET /health',
       'GET /openapi.json',
@@ -42,6 +42,11 @@ describe('Build 7 OpenAPI document', () => {
       'GET /api/bookings/{reference}',
       'POST /api/bookings/{reference}/pay',
       'POST /api/bookings/{reference}/cancel',
+      'POST /api/checkin',
+      'POST /api/ticket-tiers/{id}/waitlist',
+      'GET /api/waitlist',
+      'POST /api/waitlist/{id}/cancel',
+      'POST /api/waitlist/{id}/accept',
     ];
     assert.deepEqual(operations.map(({ method, path }) => `${method} ${path}`).sort(), expected.sort());
   });

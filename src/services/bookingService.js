@@ -11,13 +11,24 @@ import { DomainError } from '../domain/errors.js';
 import { newId, newReference } from '../domain/ids.js';
 import { requireQuantity, requireText, soldOutError } from '../domain/validation.js';
 import { requireActor } from './eventService.js';
+import { signTicketToken } from '../lib/ticketToken.js';
 
 function toPublicBooking(booking) {
   const { id, userId, chargeId, ...visible } = booking;
   return visible;
 }
 
-export function createBookingService({ repository, paymentGateway, now = () => new Date() }) {
+export function createBookingService({ repository, paymentGateway, ticketSecret, now = () => new Date() }) {
+  function withTicket(booking) {
+    const publicBooking = toPublicBooking(booking);
+    if (booking.status === 'paid' || booking.status === 'checked_in') {
+      return {
+        ...publicBooking,
+        ticketCode: signTicketToken(booking.reference, { secret: ticketSecret, now: now() }),
+      };
+    }
+    return publicBooking;
+  }
   async function getOwnBooking(actorId, reference) {
     const booking = await repository.findBookingByReference(String(reference).toUpperCase());
     if (!booking) throw new DomainError('NOT_FOUND', 'Booking not found');
@@ -90,7 +101,7 @@ export function createBookingService({ repository, paymentGateway, now = () => n
             repository.findTier(booking.tierId),
           ]);
           return {
-            ...toPublicBooking(booking),
+            ...withTicket(booking),
             event: event && { title: event.title, city: event.city, venue: event.venue, startsAt: event.startsAt },
             tierName: tier?.name,
           };
@@ -99,7 +110,7 @@ export function createBookingService({ repository, paymentGateway, now = () => n
     },
 
     async getBooking(actorId, reference) {
-      return toPublicBooking(await getOwnBooking(requireActor(actorId), reference));
+      return withTicket(await getOwnBooking(requireActor(actorId), reference));
     },
 
     async pay(actorId, reference, input) {
@@ -121,7 +132,7 @@ export function createBookingService({ repository, paymentGateway, now = () => n
       }
 
       const paid = { ...booking, status: 'paid', chargeId: charge.chargeId, paidAt: now().toISOString() };
-      return toPublicBooking(await repository.updateBooking(paid));
+      return withTicket(await repository.updateBooking(paid));
     },
 
    async cancel(actorId, reference) {

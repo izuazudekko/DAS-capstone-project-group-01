@@ -21,6 +21,7 @@ export async function api(path, options = {}) {
     if (response.status === 401) clearSession();
     const error = new Error(payload?.error?.message || 'Request failed');
     error.code = payload?.error?.code || 'HTTP_ERROR';
+    error.details = payload?.error?.details;
     error.status = response.status;
     throw error;
   }
