@@ -32,6 +32,7 @@ describe('Build 7 OpenAPI document', () => {
       'GET /api/auth/me',
       'POST /api/events',
       'GET /api/events',
+      'GET /api/events/cities',
       'GET /api/events/mine',
       'GET /api/events/{id}',
       'POST /api/events/{id}/tiers',

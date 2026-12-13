@@ -50,13 +50,14 @@ export function createEventService({ repository }) {
   return {
     async createEvent(actorId, input) {
       const organizerId = requireActor(actorId);
-      const { title, city, venue, startsAt } = requireObject(input);
+      const { title, city, venue, description, startsAt } = requireObject(input);
       const event = {
         id: newId(),
         organizerId,
         title: requireText(title, 'title'),
         city: requireText(city, 'city'),
         venue: venue === undefined ? '' : String(venue).trim(),
+        description: description === undefined ? '' : String(description).trim(),
         startsAt: requireDate(startsAt, 'startsAt'),
         status: 'draft',
       };
@@ -100,7 +101,20 @@ export function createEventService({ repository }) {
       if (event.status !== 'published' && event.organizerId !== actorId) {
         throw new DomainError('NOT_FOUND', 'Event not found');
       }
-      return withTiers(event);
+      const details = await withTiers(event);
+      const organizer = await repository.findUserById(event.organizerId);
+      return {
+        ...details,
+        organizer: organizer
+          ? { name: organizer.name ?? 'CraftLab organizer' }
+          : { name: 'CraftLab organizer' },
+      };
+    },
+
+    async listPublishedCities() {
+      const events = (await repository.listEvents()).filter((event) => event.status === 'published');
+      return [...new Set(events.map((event) => event.city.trim()).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b));
     },
 
     // The organizer's own events, drafts included, for their dashboard.

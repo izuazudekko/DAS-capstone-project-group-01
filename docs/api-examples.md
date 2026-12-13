@@ -73,6 +73,18 @@ curl -i -X POST "http://127.0.0.1:3000/api/events/$EVENT_ID/publish" \
 curl -i "http://127.0.0.1:3000/api/events?city=Lagos&maxPriceCents=3000&sort=date&onlyAvailable=true"
 ```
 
+Get cities that currently have published workshops, then request public details
+for an event without signing in:
+
+```sh
+curl -i http://127.0.0.1:3000/api/events/cities
+curl -i http://127.0.0.1:3000/api/events/$EVENT_ID
+```
+
+Workshop search also matches the title, venue, city, description, and ticket
+category names. Search terms can be combined with city, price, sorting, and
+availability filters.
+
 ## Book and pay
 
 ```sh

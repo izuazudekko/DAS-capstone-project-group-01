@@ -70,6 +70,7 @@ if (user) {
         title: document.querySelector('#title').value,
         city: document.querySelector('#city').value,
         venue: document.querySelector('#venue').value,
+        description: document.querySelector('#description').value,
         startsAt,
       },
     }));

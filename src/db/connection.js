@@ -20,6 +20,10 @@ export function openDatabase(dbPath = process.env.DB_PATH ?? DEFAULT_DB_PATH) {
   if (!userColumns.some((column) => column.name === 'password_hash')) {
     database.exec("ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''");
   }
+  const eventColumns = database.prepare('PRAGMA table_info(events)').all();
+  if (!eventColumns.some((column) => column.name === 'description')) {
+    database.exec("ALTER TABLE events ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+  }
   const bookingColumns = database.prepare('PRAGMA table_info(bookings)').all();
   const bookingColumnTypes = {
     charge_id: 'TEXT',

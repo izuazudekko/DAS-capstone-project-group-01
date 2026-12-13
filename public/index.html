@@ -12,7 +12,7 @@
     <a class="skip" href="#browse">Skip to workshops</a>
     <main class="container">
       <header class="hero">
-        <p class="eyebrow">CraftLab Makerspace Network &bull; Lagos &amp; Abuja</p>
+        <p class="eyebrow">CraftLab Makerspace Network</p>
         <h1>Hands-On Studio Workshops, Booked by the Bench</h1>
         <p class="lead">Prices are in Nigerian Naira (&#8358;).</p>
       </header>
@@ -23,11 +23,7 @@
           <div><label for="q">Search</label><input type="search" id="q" /></div>
           <div>
             <label for="city">City</label>
-            <select id="city">
-              <option value="">All cities</option>
-              <option value="Lagos">Lagos</option>
-              <option value="Abuja">Abuja</option>
-            </select>
+            <select id="city"><option value="">All available cities</option></select>
           </div>
           <div><label for="max">Max price (&#8358;)</label><input type="number" id="max" min="0" step="500" /></div>
           <div>
@@ -38,9 +34,11 @@
             </select>
           </div>
           <div class="check"><input type="checkbox" id="avail" /><label for="avail">Only with seats left</label></div>
+          <div><button class="button secondary" type="reset">Clear filters</button></div>
         </form>
         <p id="count" aria-live="polite"></p>
         <div id="results" class="grid"></div>
+        <p id="empty-results" class="empty-state" hidden>No workshops match these filters. Try another search or clear a filter.</p>
       </section>
 
       <section id="checkout" hidden tabindex="-1" aria-labelledby="co-h"></section>

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS events (
   title TEXT NOT NULL,
   city TEXT NOT NULL,
   venue TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
   starts_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'draft'
     CHECK (status IN ('draft', 'published')),

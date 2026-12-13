@@ -65,11 +65,15 @@ export function registerApiRoutes(router, {
     return { status: 200, body: await eventService.listOwnEvents(user.sub) };
   });
 
+  router.get('/api/events/cities', async () => ({
+    status: 200,
+    body: await eventService.listPublishedCities(),
+  }));
+
   router.get('/api/events/:id', async (request, _response, { params }) => {
-    const user = requireRole(request, ['attendee', 'organizer', 'staff'], guardOptions);
     return {
       status: 200,
-      body: await eventService.getEvent(user.sub, params.id),
+      body: await eventService.getEvent(null, params.id),
     };
   });
 

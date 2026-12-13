@@ -70,6 +70,9 @@ describe('Build 9 HTTP endpoint audit', () => {
     const events = await request('/api/events');
     assert.equal(events.status, 200);
     assert.equal(Array.isArray(events.body.events), true);
+    const cities = await request('/api/events/cities');
+    assert.equal(cities.status, 200);
+    assert.equal(Array.isArray(cities.body), true);
 
     for (const path of ['/login.html', '/tickets.html', '/organizer.html', '/checkin.html', '/styles.css']) {
       const response = await fetch(`${baseUrl}${path}`);
@@ -98,7 +101,13 @@ describe('Build 9 HTTP endpoint audit', () => {
     const event = await request('/api/events', {
       method: 'POST',
       token: organizerToken,
-      body: { title: 'Endpoint Event', city: 'Lagos', venue: 'Audit Hall', startsAt: '2027-05-10T18:00:00Z' },
+      body: {
+        title: 'Endpoint Event',
+        city: 'Lagos',
+        venue: 'Audit Hall',
+        description: 'Introductory ceramics and hand-building workshop.',
+        startsAt: '2027-05-10T18:00:00Z',
+      },
     });
     assert.equal(event.status, 201);
 
@@ -116,7 +125,9 @@ describe('Build 9 HTTP endpoint audit', () => {
     assert.equal(published.status, 200);
 
     const publicEvent = await request(`/api/events/${event.body.id}`);
-    assert.equal(publicEvent.status, 401);
+    assert.equal(publicEvent.status, 200);
+    assert.equal(publicEvent.body.description, 'Introductory ceramics and hand-building workshop.');
+    assert.equal(publicEvent.body.organizer.name, 'organizer');
 
     const booking = await request('/api/bookings', {
       method: 'POST',
