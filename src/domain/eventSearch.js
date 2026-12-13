@@ -11,6 +11,7 @@ export function summarizeEvent(event, tiers) {
     title: event.title,
     city: event.city,
     venue: event.venue,
+    description: event.description ?? '',
     startsAt: event.startsAt,
     status: event.status,
     tierCount: tiers.length,
@@ -38,7 +39,14 @@ export function filterEvents(summaries, { q, city, from, to, maxPriceCents, only
   }
 
   return summaries.filter((event) => {
-    if (text && !`${event.title} ${event.venue}`.toLowerCase().includes(text)) return false;
+    const searchable = [
+      event.title,
+      event.venue,
+      event.city,
+      event.description,
+      ...(event.tiers ?? []).map((tier) => tier.name),
+    ].join(' ').toLowerCase();
+    if (text && !searchable.includes(text)) return false;
     if (wantedCity && event.city.toLowerCase() !== wantedCity) return false;
 
     const startsAt = new Date(event.startsAt).getTime();

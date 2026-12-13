@@ -24,6 +24,27 @@ function element(tag, properties = {}, ...children) {
 
 let allEvents = [];
 let session = null;
+let searchSequence = 0;
+
+function restoreFilters() {
+  const params = new URLSearchParams(window.location.search);
+  for (const id of ['q', 'city', 'max', 'sort']) {
+    const value = params.get(id);
+    if (value !== null) $(`#${id}`).value = value;
+  }
+  $('#avail').checked = params.get('available') === 'true';
+}
+
+async function loadCities() {
+  const cities = await api('/api/events/cities');
+  const select = $('#city');
+  const selected = new URLSearchParams(window.location.search).get('city') || '';
+  select.replaceChildren(new Option('All available cities', ''));
+  for (const city of cities) select.add(new Option(city, city));
+  if ([...select.options].some((option) => option.value === selected)) {
+    select.value = selected;
+  }
+}
 
 function seatsLeft(event) {
   return (event.tiers || []).reduce(
@@ -48,8 +69,18 @@ function renderEvents() {
   if (maxNaira !== '') params.set('maxPriceCents', String(Math.round(Number(maxNaira) * 100)));
   if (onlyAvailable) params.set('onlyAvailable', 'true');
   params.set('sort', sort);
+  if (onlyAvailable) params.set('onlyAvailable', 'true');
+  const pageParams = new URLSearchParams();
+  if (query) pageParams.set('q', query);
+  if (city) pageParams.set('city', city);
+  if (maxNaira !== '') pageParams.set('max', maxNaira);
+  if (sort !== 'date') pageParams.set('sort', sort);
+  if (onlyAvailable) pageParams.set('available', 'true');
+  history.replaceState(null, '', `${location.pathname}${pageParams.size ? `?${pageParams}` : ''}`);
 
+  const requestId = ++searchSequence;
   api(`/api/events?${params}`).then((page) => {
+    if (requestId !== searchSequence) return;
     allEvents = page.events || [];
     const cards = allEvents.map((event) => {
       const open = seatsLeft(event) > 0;
@@ -59,27 +90,38 @@ function renderEvents() {
         onclick: () => openCheckout(event),
       }, open ? 'Book seats' : 'Sold out');
       button.disabled = !open;
+      const detailsParams = new URLSearchParams();
+      detailsParams.set('id', event.id);
+      detailsParams.set('returnTo', `${location.pathname}${location.search}`);
       return element('article', { class: 'card' },
-        element('h3', {}, event.title),
+        element('h3', {}, element('a', {
+          href: `/workshop.html?${detailsParams}`,
+        }, event.title)),
         element('p', { class: 'meta' },
           `${event.venue}, ${event.city} \u2022 From ${naira(earliestPrice(event))}`),
         element('p', {}, `${new Date(event.startsAt).toLocaleString('en-NG')}`),
+        event.description ? element('p', {}, event.description) : '',
         element('p', { class: 'meta' },
           open ? `${seatsLeft(event)} seats left` : 'Sold out'),
+        element('a', { class: 'button secondary', href: `/workshop.html?${detailsParams}` }, 'View details'),
         button,
       );
     });
     $('#count').textContent = `${allEvents.length} workshop${allEvents.length === 1 ? '' : 's'} found`;
     $('#results').replaceChildren(...cards);
+    $('#empty-results').hidden = allEvents.length > 0;
   }).catch((error) => {
+    if (requestId !== searchSequence) return;
     $('#count').textContent = 'Could not load workshops.';
+    $('#empty-results').hidden = true;
     announce(error.message);
   });
 }
 
 function openCheckout(event) {
   if (!getToken() || getUser()?.role !== 'attendee') {
-    window.location.href = '/login.html';
+    const returnTo = `${location.pathname}${location.search}`;
+    window.location.href = `/login.html?returnTo=${encodeURIComponent(returnTo)}`;
     return;
   }
   const availableTiers = (event.tiers || []).filter((tier) =>
@@ -199,6 +241,13 @@ async function pay(event) {
   }
 }
 
+restoreFilters();
+loadCities().then(renderEvents).catch((error) => {
+  announce(`Could not load workshop locations: ${error.message}`);
+  renderEvents();
+});
 $('#filters').addEventListener('input', renderEvents);
 $('#filters').addEventListener('submit', (event) => event.preventEvent?.() || event.preventDefault());
-renderEvents();
+$('#filters').addEventListener('reset', () => {
+  setTimeout(renderEvents);
+});

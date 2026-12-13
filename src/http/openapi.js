@@ -105,6 +105,7 @@ export const openApiDocument = {
               title: { type: 'string' },
               city: { type: 'string' },
               venue: { type: 'string' },
+              description: { type: 'string' },
               startsAt: { type: 'string', format: 'date-time' },
             },
           }),
@@ -141,6 +142,17 @@ export const openApiDocument = {
         },
       },
     },
+    '/api/events/cities': {
+      get: {
+        summary: 'List cities that have published workshops',
+        responses: {
+          200: {
+            description: 'Distinct city names from currently published workshops.',
+            ...json({ type: 'array', items: { type: 'string' } }),
+          },
+        },
+      },
+    },
     '/api/events/{id}/tiers': {
       post: {
         summary: 'Add a ticket tier',
@@ -172,8 +184,7 @@ export const openApiDocument = {
       get: {
         summary: 'Get an event',
         parameters: [eventId],
-        security: bearerSecurity,
-        responses: { 200: { description: 'Event details.', ...json(ref('Event')) }, ...errors },
+        responses: { 200: { description: 'Public workshop details.', ...json(ref('Event')) }, ...errors },
       },
     },
     '/api/events/{id}/publish': {
@@ -336,9 +347,14 @@ export const openApiDocument = {
           title: { type: 'string' },
           city: { type: 'string' },
           venue: { type: 'string' },
+          description: { type: 'string' },
           startsAt: { type: 'string', format: 'date-time' },
           status: { type: 'string' },
           tiers: { type: 'array', items: ref('Tier') },
+          organizer: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+          },
         },
       },
       Tier: {

@@ -10,6 +10,11 @@ async function submit(path, body) {
   try {
     const result = await api(path, { method: 'POST', body });
     saveSession(result.token, result.user);
+    const returnTo = new URLSearchParams(window.location.search).get('returnTo');
+    if (result.user.role === 'attendee' && returnTo?.startsWith('/') && !returnTo.startsWith('//')) {
+      window.location.href = returnTo;
+      return;
+    }
     window.location.href =
       result.user.role === 'organizer'
         ? '/organizer.html'

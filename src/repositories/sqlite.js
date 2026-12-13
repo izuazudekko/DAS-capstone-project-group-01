@@ -8,6 +8,7 @@ function eventFromRow(row) {
     title: row.title,
     city: row.city,
     venue: row.venue,
+    description: row.description ?? '',
     startsAt: row.starts_at,
     status: row.status,
   };
@@ -100,14 +101,15 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
     async insertEvent(event) {
       ensureUser(event.organizerId);
       db.prepare(
-        `INSERT INTO events (id, organizer_id, title, city, venue, starts_at, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO events (id, organizer_id, title, city, venue, description, starts_at, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         event.id,
         event.organizerId,
         event.title,
         event.city,
         event.venue ?? '',
+        event.description ?? '',
         event.startsAt,
         event.status,
       );
@@ -121,9 +123,17 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
     async updateEvent(event) {
       db.prepare(
         `UPDATE events
-         SET title = ?, city = ?, venue = ?, starts_at = ?, status = ?
+         SET title = ?, city = ?, venue = ?, description = ?, starts_at = ?, status = ?
          WHERE id = ?`,
-      ).run(event.title, event.city, event.venue ?? '', event.startsAt, event.status, event.id);
+      ).run(
+        event.title,
+        event.city,
+        event.venue ?? '',
+        event.description ?? '',
+        event.startsAt,
+        event.status,
+        event.id,
+      );
       return this.findEvent(event.id);
     },
 
