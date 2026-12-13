@@ -141,9 +141,37 @@ describe('Build 7 API integration', () => {
     assert.equal(cancelledAgain.status, 409);
     assert.equal(app.paymentGateway.refundCount, 1);
 
+    const retryBooking = await request('/api/bookings', {
+      method: 'POST',
+      token: attendee.body.token,
+      body: { tierId: tier.body.id, quantity: 1 },
+    });
+    const declined = await request(`/api/bookings/${retryBooking.body.reference}/pay`, {
+      method: 'POST',
+      token: attendee.body.token,
+      body: { paymentToken: 'tok_declined' },
+    });
+    assert.equal(declined.status, 402);
+    assert.equal(declined.body.error.code, 'PAYMENT_DECLINED');
+
+    const pending = await request(`/api/bookings/${retryBooking.body.reference}`, {
+      token: attendee.body.token,
+    });
+    assert.equal(pending.status, 200);
+    assert.equal(pending.body.status, 'pending');
+
+    const retriedPayment = await request(`/api/bookings/${retryBooking.body.reference}/pay`, {
+      method: 'POST',
+      token: attendee.body.token,
+      body: { paymentToken: 'tok_success' },
+    });
+    assert.equal(retriedPayment.status, 200);
+    assert.equal(retriedPayment.body.status, 'paid');
+    assert.equal(typeof retriedPayment.body.ticketCode, 'string');
+
     const mine = await request('/api/bookings', { token: attendee.body.token });
     assert.equal(mine.status, 200);
-    assert.equal(mine.body.length, 1);
+    assert.equal(mine.body.length, 2);
   });
 
   it('rejects missing, edited, expired and wrong-algorithm tokens', async () => {
