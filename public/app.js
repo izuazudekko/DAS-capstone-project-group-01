@@ -1,4 +1,5 @@
 import { api } from '/js/api.js';
+import { resolveDemoPayment } from '/js/mockPayment.js';
 import { getToken, getUser } from '/js/session.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -133,6 +134,7 @@ function openCheckout(event) {
     event,
     tierId: tier.id,
     quantity: 1,
+    bookingReference: null,
   };
 
   const tierInputs = availableTiers.map((option) =>
@@ -159,8 +161,23 @@ function openCheckout(event) {
       element('input', { id: 'qty', type: 'number', min: '1', value: '1', oninput: updateTotal })),
     element('p', { class: 'total' }, 'Total: ', element('strong', { id: 'total' })),
     element('div', { class: 'field' },
-      element('label', { for: 'payment-token' }, 'Mock payment token'),
-      element('input', { id: 'payment-token', value: 'tok_success', required: '' })),
+      element('label', { for: 'payment-method' }, 'Simulated payment method'),
+      element('select', { id: 'payment-method', required: '' },
+        element('option', { value: 'demo-card' }, 'Demo card'),
+        element('option', { value: 'demo-wallet' }, 'Demo mobile wallet'))),
+    element('div', { class: 'field' },
+      element('label', { for: 'demo-pin' }, 'Simulated payment PIN (not a bank PIN)'),
+      element('input', {
+        id: 'demo-pin',
+        type: 'password',
+        inputmode: 'numeric',
+        maxlength: '4',
+        autocomplete: 'off',
+        pattern: '[0-9]{4}',
+        required: '',
+      })),
+    element('p', { class: 'meta' },
+      'Demo only. Use 1234 to approve or 0000 to simulate a decline. Never enter your real bank PIN.'),
     element('p', { id: 'pay-error', class: 'errors', role: 'alert' }),
     element('button', { class: 'button', type: 'submit' }, 'Pay now'),
     element('button', {
@@ -213,20 +230,37 @@ async function pay(event) {
   const tier = currentTier();
   const max = Math.min(tier.seatsLeft ?? tier.capacity - tier.sold, 10);
   const error = $('#pay-error');
+  const pin = $('#demo-pin');
+  const payment = resolveDemoPayment($('#payment-method').value, pin.value);
   error.textContent = '';
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > max) {
     error.textContent = `Choose between 1 and ${max} seats.`;
     $('#qty').focus();
     return;
   }
+  if (payment.error) {
+    error.textContent = payment.error;
+    pin.focus();
+    return;
+  }
+  pin.value = '';
+  const submit = $('#pay-form').querySelector('button[type="submit"]');
+  submit.disabled = true;
   try {
-    const booking = await api('/api/bookings', {
+    if (!session.bookingReference) {
+      const booking = await api('/api/bookings', {
+        method: 'POST',
+        body: { tierId: tier.id, quantity },
+      });
+      session.bookingReference = booking.reference;
+      document.querySelectorAll('#pay-form input[name="tier"]').forEach((input) => {
+        input.disabled = true;
+      });
+      $('#qty').disabled = true;
+    }
+    const paid = await api(`/api/bookings/${session.bookingReference}/pay`, {
       method: 'POST',
-      body: { tierId: tier.id, quantity },
-    });
-    const paid = await api(`/api/bookings/${booking.reference}/pay`, {
-      method: 'POST',
-      body: { paymentToken: $('#payment-token').value.trim() || 'tok_success' },
+      body: { paymentToken: payment.paymentToken },
     });
     $('#checkout').replaceChildren(
       element('h2', { id: 'co-h' }, 'Booking confirmed'),
@@ -237,7 +271,10 @@ async function pay(event) {
     announce(`Booking confirmed. Reference ${paid.reference}.`);
     renderEvents();
   } catch (paymentError) {
-    error.textContent = paymentError.message;
+    error.textContent = session.bookingReference
+      ? `${paymentError.message} Your booking is still pending; you can retry the simulated payment.`
+      : paymentError.message;
+    submit.disabled = false;
   }
 }
 
