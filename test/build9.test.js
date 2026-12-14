@@ -19,6 +19,7 @@ describe('Build 9 signed tickets and check-in', () => {
     app = createApp({
       tokenSecret: 'build9-login-secret',
       ticketSecret: 'build9-ticket-secret',
+      demoPaymentsEnabled: true,
     });
     await new Promise((resolve, reject) => {
       app.server.once('error', reject);
@@ -70,6 +71,11 @@ describe('Build 9 signed tickets and check-in', () => {
       },
     });
     eventId = created.body.id;
+    const assignment = await request(`/api/events/${eventId}/staff`, {
+      method: 'POST', token: organizerToken,
+      body: { staffUserId: 'build9-staff-build9-staff@example.com' },
+    });
+    assert.equal(assignment.status, 201);
     const tier = await request(`/api/events/${eventId}/tiers`, {
       method: 'POST',
       token: organizerToken,
@@ -121,6 +127,19 @@ describe('Build 9 signed tickets and check-in', () => {
     assert.equal(payload.bookingReference, bookingReference);
     assert.equal(Object.hasOwn(payload, 'name'), false);
     assert.equal(Object.hasOwn(payload, 'email'), false);
+  });
+
+  it('lets the workshop organizer inspect its staff assignments', async () => {
+    const assignedResponse = await fetch(`${baseUrl}/api/events/${eventId}/staff`, {
+      headers: { authorization: `Bearer ${organizerToken}` },
+    });
+    assert.equal(assignedResponse.status, 200);
+    const assigned = await assignedResponse.json();
+    assert.deepEqual(assigned.map(({ id }) => id), ['build9-staff-build9-staff@example.com']);
+    const attendeeResponse = await fetch(`${baseUrl}/api/events/${eventId}/staff`, {
+      headers: { authorization: `Bearer ${attendeeToken}` },
+    });
+    assert.equal(attendeeResponse.status, 403);
   });
 
   it('rejects forged, wrong-event and wrong-role scans', async () => {

@@ -184,6 +184,29 @@ export const openApiDocument = {
         responses: { 201: { description: 'Created location.', ...json(ref('Location')) }, ...errors },
       },
     },
+    '/api/events/{id}/staff': {
+      get: {
+        summary: 'List staff assigned to an event',
+        parameters: [eventId],
+        security: bearerSecurity,
+        responses: { 200: { description: 'Assigned staff accounts.', ...json({ type: 'array', items: { type: 'object' } }) }, ...errors },
+      },
+      post: {
+        summary: 'Assign a staff account to an event',
+        parameters: [eventId],
+        security: bearerSecurity,
+        requestBody: { required: true, ...json({ type: 'object', required: ['staffUserId'], properties: { staffUserId: { type: 'string' } } }) },
+        responses: { 201: { description: 'Updated staff assignments.', ...json({ type: 'array', items: { type: 'object' } }) }, ...errors },
+      },
+    },
+    '/api/events/{id}/staff/{staffUserId}': {
+      delete: {
+        summary: 'Remove a staff assignment from an event',
+        parameters: [eventId, { name: 'staffUserId', in: 'path', required: true, schema: { type: 'string' } }],
+        security: bearerSecurity,
+        responses: { 200: { description: 'Updated staff assignments.', ...json({ type: 'array', items: { type: 'object' } }) }, ...errors },
+      },
+    },
     '/api/locations/{id}/tiers': {
       post: {
         summary: 'Add a ticket category to a location',

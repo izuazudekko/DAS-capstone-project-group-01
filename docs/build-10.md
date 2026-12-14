@@ -2,6 +2,30 @@
 
 ## Build 10 amendment: multi-location workshops
 
+### Demonstration workshop data and Lagos location correction
+
+The idempotent `npm run seed` script maintains three separate published Build 10
+workshops. Lagos Makers Night remains its own workshop and now uses Lagos State,
+Ikeja, and CraftLab Studio. Its existing event, ticket category, prices,
+capacities, bookings, and tickets are retained; only the event/location city and
+venue fields are corrected.
+
+| Workshop | Region | City | Venue | Date and local time | Standard | VIP |
+| --- | --- | --- | --- | --- | --- | --- |
+| Abuja Tech & Innovation Night | Federal Capital Territory (FCT) | Abuja Municipal Area Council (AMAC) | Abuja Innovation Hub | 20 February 2027, 5:00 PM | ₦30.00 / 40 | ₦50.00 / 15 |
+| Port Harcourt Business Networking Night | Rivers State | Port Harcourt | Port Harcourt Conference Centre | 27 February 2027, 5:00 PM | ₦20.00 / 35 | ₦35.00 / 15 |
+
+Each sample has its own description, event ID, location, and independently
+bookable Standard and VIP categories. Search supports each workshop's name,
+region, and city, and the cities are included in the public city filter. Prices
+are stored in the existing whole-kobo `priceCents` field: ₦30.00 is `3000`,
+₦50.00 is `5000`, ₦20.00 is `2000`, and ₦35.00 is `3500`. The seed checks
+stable IDs before inserting, so repeated runs do not duplicate workshops or
+categories and do not reset inventory or bookings.
+
+Lagos Makers Night is listed separately at Lagos State, Ikeja, CraftLab Studio.
+Its previous event ID, ticket data, inventory, and bookings remain in place.
+
 - A single workshop can now have multiple locations, each with a region, city,
   venue, ticket categories, prices, and independent capacity.
 - Regions and dependent city choices are Lagos State, Federal Capital Territory
@@ -28,11 +52,10 @@
 
 ### Sample prices and storage
 
-The existing API and database store `priceCents` as whole cents, and the UI
-divides by 100 when formatting Nigerian naira. Sample editor values therefore
-use `2500` to display **₦25.00**, `4000` to display **₦40.00**, and so on. The
-sample capacities are Lagos Standard 50/VIP 20, FCT Standard 40/VIP 15, and
-Rivers Standard 35/VIP 15. No extra currency conversion is applied.
+The existing API and database store `priceCents` as whole kobo, and the UI
+divides by 100 when formatting Nigerian naira. For example, `3000` displays
+**₦30.00**. The independent Abuja and Port Harcourt sample prices and capacities
+are listed above. No extra currency conversion is applied.
 
 ### Database migration and compatibility
 
@@ -119,7 +142,7 @@ Rivers Standard 35/VIP 15. No extra currency conversion is applied.
 - Run `npm test` for endpoint, discovery and existing Build 1–9 regression tests.
 - Run `npm start`, browse workshops while signed out, open a detail page, and
   sign in only when pressing **Book now**.
-- `npm test`: 87 tests passed, 0 failed.
+- `npm test` (Node 22): 108 tests passed, 0 failed.
 - Browser-tested both checkout entry points: selected VIP ×2 showed ₦200.00;
   an invalid PIN created no booking; a simulated decline left one pending
   booking; retrying approved it without a second reservation. The paid ticket
@@ -129,3 +152,33 @@ Rivers Standard 35/VIP 15. No extra currency conversion is applied.
   combined state/city discovery, per-location prices and capacities, location
   selection through payment and ticket verification, isolated inventory, and
   concurrent oversell prevention.
+
+## Build 10 amendment: Phase 1 booking and access hardening
+
+This is a Build 10 amendment; it does not introduce a Build 11.
+
+- Payment claims are stored on each booking. Conditional state updates prevent
+  simultaneous payment attempts, and cancellation is refused while payment is
+  in progress. Pending cancellation and successful refund update booking state
+  and release inventory together in a SQLite transaction.
+- Staff assignments are workshop-specific. Organizers can list, add, and remove
+  staff using `GET`/`POST /api/events/:id/staff` and
+  `DELETE /api/events/:id/staff/:staffUserId`. Check-in requires the staff
+  member's assignment to the ticket's event. A supplied event ID is optional
+  and must match the ticket; staff can omit it because the signed ticket
+  identifies the workshop.
+- Login and check-in rate limits use the connection address by default. Set
+  `TRUSTED_PROXY_IPS` to a comma-separated list of exact proxy IP addresses
+  only when those proxies control the forwarded-address chain.
+- Login return destinations are parsed against the current site origin;
+  external URLs and slash/backslash authority variations are rejected.
+- The startup migration is additive and transactional. It adds a defaulted
+  payment-state column and creates the assignment table without replacing
+  existing booking data. Existing bookings remain in `idle` payment state;
+  staff must be explicitly assigned to events.
+
+Regression coverage includes concurrent booking, duplicate cancellation,
+payment-versus-cancellation, duplicate payment and refund attempts, workshop
+staff scope, trusted proxy address resolution, login throttling, and internal
+return destinations. Database migration coverage uses a temporary legacy
+database and verifies booking values after both the first and repeated upgrade.

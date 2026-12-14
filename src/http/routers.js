@@ -26,6 +26,7 @@ export function registerApiRoutes(router, {
   waitlistService,
   tokenSecret,
   now,
+  demoPaymentsEnabled = false,
 }) {
   const guardOptions = { tokenSecret, now };
 
@@ -58,6 +59,25 @@ export function registerApiRoutes(router, {
   router.patch('/api/locations/:id', async (request, _response, { params, readBody }) => {
     const user = requireRole(request, 'organizer', guardOptions);
     return { status: 200, body: await eventService.updateLocation(user.sub, params.id, await readBody()) };
+  });
+
+  router.get('/api/events/:id/staff', async (request, _response, { params }) => {
+    const user = requireRole(request, 'organizer', guardOptions);
+    return { status: 200, body: await eventService.listEventStaff(user.sub, params.id) };
+  });
+
+  router.post('/api/events/:id/staff', async (request, _response, { params, readBody }) => {
+    const user = requireRole(request, 'organizer', guardOptions);
+    const input = await readBody();
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+      throw new DomainError(ERROR_CODES.VALIDATION, 'Request body must be a JSON object');
+    }
+    return { status: 201, body: await eventService.assignEventStaff(user.sub, params.id, input.staffUserId) };
+  });
+
+  router.delete('/api/events/:id/staff/:staffUserId', async (request, _response, { params }) => {
+    const user = requireRole(request, 'organizer', guardOptions);
+    return { status: 200, body: await eventService.removeEventStaff(user.sub, params.id, params.staffUserId) };
   });
 
   router.patch('/api/ticket-tiers/:id', async (request, _response, { params, readBody }) => {
@@ -117,10 +137,13 @@ export function registerApiRoutes(router, {
 
   router.post('/api/bookings/:reference/pay', async (request, _response, { params, readBody }) => {
     const user = requireRole(request, 'attendee', guardOptions);
-    return {
-      status: 200,
-      body: await bookingService.pay(user.sub, params.reference, await readBody()),
-    };
+    // Retained for historical Build 1–10 compatibility, but disabled for the
+    // reservation-only public beta. No beta customer can convert a hold to paid.
+    if (!demoPaymentsEnabled) {
+      await readBody();
+      throw new DomainError(ERROR_CODES.INVALID_STATE, 'Online payment is not available yet. Reservations remain unpaid.');
+    }
+    return { status: 200, body: await bookingService.pay(user.sub, params.reference, await readBody()) };
   });
 
   router.post('/api/bookings/:reference/cancel', async (request, _response, { params }) => {
@@ -145,14 +168,14 @@ export function registerApiRoutes(router, {
   });
 
   router.post('/api/checkin', async (request, _response, { readBody }) => {
-    requireRole(request, 'staff', guardOptions);
+    const staff = requireRole(request, 'staff', guardOptions);
     const input = await readBody();
     if (input === null || typeof input !== 'object' || Array.isArray(input)) {
       throw new DomainError(ERROR_CODES.VALIDATION, 'Request body must be a JSON object');
     }
     return {
       status: 200,
-      body: await checkinService.checkIn(input.eventId, input.code ?? input.token),
+      body: await checkinService.checkIn(input.eventId, input.code ?? input.token, staff.sub),
     };
   });
 

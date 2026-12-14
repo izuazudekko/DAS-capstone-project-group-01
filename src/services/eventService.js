@@ -131,6 +131,30 @@ export function createEventService({ repository }) {
       });
     },
 
+    async listEventStaff(actorId, eventId) {
+      await getOwnEvent(requireActor(actorId), eventId);
+      return repository.listStaffForEvent(eventId);
+    },
+
+    async assignEventStaff(actorId, eventId, staffUserId) {
+      const organizerId = requireActor(actorId);
+      await getOwnEvent(organizerId, eventId);
+      const staff = await repository.findUserById(requireText(staffUserId, 'staffUserId'));
+      if (!staff || staff.role !== 'staff') {
+        throw new DomainError('VALIDATION', 'Choose an existing staff account.');
+      }
+      await repository.assignStaffToEvent(eventId, staff.id);
+      return repository.listStaffForEvent(eventId);
+    },
+
+    async removeEventStaff(actorId, eventId, staffUserId) {
+      await getOwnEvent(requireActor(actorId), eventId);
+      if (!(await repository.removeStaffFromEvent(eventId, requireText(staffUserId, 'staffUserId')))) {
+        throw new DomainError('NOT_FOUND', 'Staff assignment not found.');
+      }
+      return repository.listStaffForEvent(eventId);
+    },
+
     async updateTier(actorId, tierId, input) {
       const userId = requireActor(actorId);
       const tier = await repository.findTier(tierId);

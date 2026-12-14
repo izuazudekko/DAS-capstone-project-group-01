@@ -20,6 +20,31 @@ import { createWaitlistService } from '../services/waitlistService.js';
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
 const MAX_JSON_BYTES = 1_048_576; // 1 MiB
 
+function normalizeProxyAddress(address) {
+  const value = String(address ?? '').trim().toLowerCase();
+  return value.startsWith('::ffff:') ? value.slice(7) : value;
+}
+
+function trustedProxySet(value) {
+  const addresses = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+  return new Set(addresses.map(normalizeProxyAddress).filter(Boolean));
+}
+
+export function clientIpForRequest(request, trustedProxyIps = []) {
+  const socketIp = normalizeProxyAddress(request.socket?.remoteAddress) || 'unknown';
+  const trusted = trustedProxySet(trustedProxyIps);
+  if (!trusted.has(socketIp) || typeof request.headers?.['x-forwarded-for'] !== 'string') {
+    return socketIp;
+  }
+
+  const forwarded = request.headers['x-forwarded-for'].split(',').map(normalizeProxyAddress).filter(Boolean);
+  let clientIp = socketIp;
+  for (let index = forwarded.length - 1; index >= 0 && trusted.has(clientIp); index -= 1) {
+    clientIp = forwarded[index];
+  }
+  return clientIp || socketIp;
+}
+
 const MIME_TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -233,6 +258,7 @@ export function createApp(options = {}) {
   });
   const loginLimiter = options.loginLimiter ?? createRateLimiter();
   const checkinLimiter = options.checkinLimiter ?? createRateLimiter();
+  const trustedProxyIps = trustedProxySet(options.trustedProxyIps ?? process.env.TRUSTED_PROXY_IPS);
   const authService = createAuthService({
     repository,
     tokenSecret,
@@ -255,6 +281,7 @@ export function createApp(options = {}) {
     waitlistService,
     tokenSecret,
     now: guardNow,
+    demoPaymentsEnabled: options.demoPaymentsEnabled ?? process.env.DEMO_PAYMENTS_ENABLED === 'true',
   });
 
   const server = http.createServer(async (req, res) => {
@@ -263,10 +290,7 @@ export function createApp(options = {}) {
       const parsedUrl = new URL(rawUrl, 'http://localhost');
       const method = (req.method ?? 'GET').toUpperCase();
 
-      const ip =
-        typeof req.headers['x-forwarded-for'] === 'string'
-          ? req.headers['x-forwarded-for'].split(',')[0].trim()
-          : req.socket.remoteAddress ?? 'unknown';
+      const ip = clientIpForRequest(req, [...trustedProxyIps]);
       if (method === 'POST' && parsedUrl.pathname === '/api/auth/login') {
         const result = loginLimiter.consume(ip);
         if (!result.allowed) {

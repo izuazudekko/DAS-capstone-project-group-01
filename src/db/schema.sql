@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'paid', 'cancelled', 'refunded', 'checked_in')),
+  payment_state TEXT NOT NULL DEFAULT 'idle'
+    CHECK (payment_state IN ('idle', 'processing', 'refunding')),
   created_at TEXT NOT NULL,
   location_id TEXT REFERENCES event_locations(id),
     charge_id TEXT,
@@ -64,6 +66,15 @@ CREATE TABLE IF NOT EXISTS bookings (
   FOREIGN KEY (event_id) REFERENCES events(id),
   FOREIGN KEY (tier_id) REFERENCES ticket_tiers(id)
 ); 
+
+CREATE TABLE IF NOT EXISTS event_staff_assignments (
+  event_id TEXT NOT NULL,
+  staff_user_id TEXT NOT NULL,
+  assigned_at TEXT NOT NULL,
+  PRIMARY KEY (event_id, staff_user_id),
+  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+  FOREIGN KEY (staff_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 
 CREATE TABLE IF NOT EXISTS waitlist_entries (
   id TEXT PRIMARY KEY,

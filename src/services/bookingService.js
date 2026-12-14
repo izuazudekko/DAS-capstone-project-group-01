@@ -14,8 +14,8 @@ import { requireActor } from './eventService.js';
 import { signTicketToken } from '../lib/ticketToken.js';
 
 function toPublicBooking(booking) {
-  const { id, userId, chargeId, ...visible } = booking;
-  return visible;
+  const { id, userId, chargeId, paymentState, ...visible } = booking;
+  return { ...visible, paymentStatus: booking.status === 'paid' || booking.status === 'checked_in' ? 'paid' : booking.status === 'refunded' ? 'refunded' : booking.status === 'pending' ? 'unpaid' : booking.status };
 }
 
 export function createBookingService({ repository, paymentGateway, ticketSecret, now = () => new Date() }) {
@@ -120,65 +120,93 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
     },
 
     async pay(actorId, reference, input) {
-      const booking = await getOwnBooking(requireActor(actorId), reference);
-      // Paying a paid or cancelled booking is refused before any money moves.
+      const userId = requireActor(actorId);
+      let booking = await getOwnBooking(userId, reference);
       assertTransition(booking.status, 'paid');
+      const expiryAt = new Date(booking.createdAt).getTime() + 15 * 60 * 1000;
+      if (!Number.isFinite(expiryAt) || now().getTime() >= expiryAt) {
+        await repository.expirePendingBooking(booking, now().toISOString());
+        throw new DomainError('INVALID_STATE', 'This reservation has expired and cannot be paid.');
+      }
       const paymentToken = requireText(input?.paymentToken, 'paymentToken');
+      if (!(await repository.claimPayment(booking.reference, userId))) {
+        booking = await getOwnBooking(userId, reference);
+        if (booking.status === 'pending' && booking.paymentState === 'processing') {
+          throw new DomainError('INVALID_STATE', 'Payment is already being processed.');
+        }
+        assertTransition(booking.status, 'paid');
+        throw new DomainError('INVALID_STATE', 'This booking is no longer available for payment.');
+      }
 
-      // The booking reference is the idempotency key: even if two pay requests
-      // race past the check above, the gateway charges only once.
-      const charge = await paymentGateway.charge({
-        amountCents: booking.amountCents,
-        paymentToken,
-        idempotencyKey: booking.reference,
-      });
+      let charge;
+      try {
+        charge = await paymentGateway.charge({
+          amountCents: booking.amountCents,
+          paymentToken,
+          idempotencyKey: booking.reference,
+        });
+      } catch (error) {
+        await repository.releasePaymentClaim(booking.reference);
+        throw error;
+      }
       if (charge.status !== 'succeeded') {
-        // The booking stays pending, so the attendee can try again.
+        await repository.releasePaymentClaim(booking.reference);
         throw new DomainError('PAYMENT_DECLINED', 'The card was declined. Try another card.');
       }
 
-      const paid = { ...booking, status: 'paid', chargeId: charge.chargeId, paidAt: now().toISOString() };
-      return { ...withTicket(await repository.updateBooking(paid)), location: await repository.findLocation(booking.locationId) };
+      const paid = await repository.completePayment(booking.reference, charge.chargeId, now().toISOString());
+      if (!paid) throw new DomainError('INVALID_STATE', 'Payment completed but booking state needs reconciliation.');
+      return { ...withTicket(paid), location: await repository.findLocation(booking.locationId) };
     },
 
-   async cancel(actorId, reference) {
-  const booking = await getOwnBooking(requireActor(actorId), reference);
+    async cancel(actorId, reference) {
+      const userId = requireActor(actorId);
+      let booking = await getOwnBooking(userId, reference);
+      if (booking.status === 'pending') {
+        assertTransition(booking.status, 'cancelled');
+        const cancelled = await repository.cancelPendingBooking(
+          booking.reference,
+          userId,
+          now().toISOString(),
+        );
+        if (cancelled) return toPublicBooking(cancelled);
+        booking = await getOwnBooking(userId, reference);
+        if (booking.status === 'pending' && booking.paymentState === 'processing') {
+          throw new DomainError('INVALID_STATE', 'This booking cannot be cancelled while payment is being processed.');
+        }
+        assertTransition(booking.status, 'cancelled');
+        throw new DomainError('INVALID_STATE', 'This booking is no longer available for cancellation.');
+      }
 
-  if (booking.status === 'pending') {
-    assertTransition(booking.status, 'cancelled');
-
-    await repository.releaseSeats(booking.tierId, booking.quantity);
-    const cancelled = {
-      ...booking,
-      status: 'cancelled',
-      cancelledAt: now().toISOString(),
-    };
-    return toPublicBooking(await repository.updateBooking(cancelled));
-  }
-
-  if (booking.status === 'paid') {
-    assertTransition(booking.status, 'refunded');
-
-    const refund = await paymentGateway.refund({
-      chargeId: booking.chargeId,
-      amountCents: booking.amountCents,
-      idempotencyKey: booking.reference,
-    });
-
-    if (refund.status !== 'succeeded') {
-      throw new DomainError('REFUND_FAILED', 'The refund could not be processed. Please try again.');
-    }
-
-    await repository.releaseSeats(booking.tierId, booking.quantity);
-
-    const refunded = {
-      ...booking,
-      status: 'refunded',
-      refundId: refund.refundId,
-      refundedAt: now().toISOString(),
-    };
-    return toPublicBooking(await repository.updateBooking(refunded));
-  }
+      if (booking.status === 'paid') {
+        assertTransition(booking.status, 'refunded');
+        if (!(await repository.claimRefund(booking.reference, userId))) {
+          throw new DomainError('INVALID_STATE', 'A refund is already being processed for this booking.');
+        }
+        let refund;
+        try {
+          refund = await paymentGateway.refund({
+            chargeId: booking.chargeId,
+            amountCents: booking.amountCents,
+            idempotencyKey: booking.reference,
+          });
+        } catch (error) {
+          await repository.releaseRefundClaim(booking.reference);
+          throw error;
+        }
+        if (refund.status !== 'succeeded') {
+          await repository.releaseRefundClaim(booking.reference);
+          throw new DomainError('REFUND_FAILED', 'The refund could not be processed. Please try again.');
+        }
+        const refunded = await repository.completeRefund(
+          booking.reference,
+          userId,
+          refund.refundId,
+          now().toISOString(),
+        );
+        if (!refunded) throw new DomainError('INVALID_STATE', 'Refund completed but booking state needs reconciliation.');
+        return toPublicBooking(refunded);
+      }
       throw new DomainError('INVALID_STATE', 'This booking cannot be cancelled.');
     },
   };

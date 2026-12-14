@@ -16,6 +16,7 @@ if (user) {
       tier.textContent = `${booking.tierName || 'Ticket'} × ${booking.quantity}`;
       const status = document.createElement('p');
       status.textContent = `Status: ${booking.status}`;
+      if (booking.status === 'pending') status.textContent = 'Payment status: Unpaid';
       const reference = document.createElement('p');
       reference.textContent = `Reference: ${booking.reference}`;
       const location = document.createElement('p');
@@ -23,6 +24,12 @@ if (user) {
         ? `Location: ${booking.location.city}, ${booking.location.state}${booking.location.venue ? ` — ${booking.location.venue}` : ''}`
         : `Location: ${booking.event?.city || 'Workshop location'}`;
       card.append(title, tier, status, reference, location);
+
+      if (booking.status === 'pending') {
+        const notice = document.createElement('p');
+        notice.textContent = 'Payment status: Unpaid. This reservation does not grant admission and expires 15 minutes after it was created.';
+        card.append(notice);
+      }
 
       if (booking.status === 'paid' || booking.status === 'checked_in') {
         const qr = document.createElement('div');

@@ -13,6 +13,7 @@ describe('Build 9 HTTP endpoint audit', () => {
     app = createApp({
       tokenSecret: 'endpoint-login-secret',
       ticketSecret: 'endpoint-ticket-secret',
+      demoPaymentsEnabled: true,
     });
     await new Promise((resolve, reject) => {
       app.server.once('error', reject);

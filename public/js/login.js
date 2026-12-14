@@ -1,5 +1,6 @@
 import { api } from '/js/api.js';
 import { saveSession } from '/js/session.js';
+import { safeInternalDestination } from '/js/safeReturnTo.js';
 
 const loading = document.querySelector('#loading');
 const error = document.querySelector('#error');
@@ -10,9 +11,12 @@ async function submit(path, body) {
   try {
     const result = await api(path, { method: 'POST', body });
     saveSession(result.token, result.user);
-    const returnTo = new URLSearchParams(window.location.search).get('returnTo');
-    if (result.user.role === 'attendee' && returnTo?.startsWith('/') && !returnTo.startsWith('//')) {
-      window.location.href = returnTo;
+    const returnTo = safeInternalDestination(
+      new URLSearchParams(window.location.search).get('returnTo'),
+      window.location.origin,
+    );
+    if (result.user.role === 'attendee' && returnTo) {
+      window.location.assign(returnTo);
       return;
     }
     window.location.href =

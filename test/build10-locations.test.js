@@ -12,13 +12,13 @@ describe('Build 10 multi-location workshops', () => {
   let locations;
 
   before(async () => {
-    app = createApp({ tokenSecret: 'location-test-secret', ticketSecret: 'location-ticket-secret' });
+    app = createApp({ tokenSecret: 'location-test-secret', ticketSecret: 'location-ticket-secret', demoPaymentsEnabled: true });
     await new Promise((resolve, reject) => {
       app.server.once('error', reject);
       app.server.listen(0, '127.0.0.1', resolve);
     });
     baseUrl = `http://127.0.0.1:${app.server.address().port}`;
-    for (const [id, role] of [['location-organizer', 'organizer'], ['location-attendee', 'attendee']]) {
+    for (const [id, role] of [['location-organizer', 'organizer'], ['location-attendee', 'attendee'], ['location-staff', 'staff']]) {
       await app.repository.insertUser({ id, email: `${id}@example.com`, name: id, role, passwordHash: '', createdAt: new Date().toISOString() });
     }
     organizerToken = signToken({ sub: 'location-organizer', role: 'organizer' }, { secret: 'location-test-secret' });
@@ -47,6 +47,7 @@ describe('Build 10 multi-location workshops', () => {
       }
     }
     await request(`/api/events/${event.id}/publish`, { method: 'POST', token: organizerToken });
+    await request(`/api/events/${event.id}/staff`, { method: 'POST', token: organizerToken, body: { staffUserId: 'location-staff' } });
   });
 
   after(async () => { await new Promise((resolve) => app.server.close(resolve)); });
@@ -91,7 +92,7 @@ describe('Build 10 multi-location workshops', () => {
     assert.equal(paid.body.location.state, 'Federal Capital Territory (FCT)');
     const tickets = await request('/api/bookings', { token: attendeeToken });
     assert.equal(tickets.body[0].location.id, location.id);
-    const admitted = await app.checkinService.checkIn(event.id, paid.body.ticketCode);
+    const admitted = await app.checkinService.checkIn(event.id, paid.body.ticketCode, 'location-staff');
     assert.equal(admitted.location.city, location.city);
   });
 

@@ -29,7 +29,7 @@ test('Build 10 database migration retains events, tiers, and bookings while back
     migrated = openDatabase(dbPath);
     const event = migrated.prepare('SELECT title FROM events WHERE id = ?').get('event');
     const tier = migrated.prepare('SELECT price_cents, sold, location_id FROM ticket_tiers WHERE id = ?').get('tier');
-    const booking = migrated.prepare('SELECT amount_cents, status, location_id FROM bookings WHERE id = ?').get('booking');
+    const booking = migrated.prepare('SELECT amount_cents, status, location_id, payment_state FROM bookings WHERE id = ?').get('booking');
     const location = migrated.prepare('SELECT event_id, city, venue FROM event_locations WHERE id = ?').get(tier.location_id);
     assert.equal(event.title, 'Saved Build 10 Event');
     assert.equal(tier.price_cents, 2500);
@@ -37,9 +37,15 @@ test('Build 10 database migration retains events, tiers, and bookings while back
     assert.equal(booking.amount_cents, 5000);
     assert.equal(booking.status, 'paid');
     assert.equal(booking.location_id, tier.location_id);
+    assert.equal(booking.payment_state, 'idle');
+    assert.equal(migrated.prepare('SELECT COUNT(*) AS count FROM event_staff_assignments').get().count, 0);
     assert.equal(location.event_id, 'event');
     assert.equal(location.city, 'Lagos');
     assert.equal(location.venue, 'Old venue');
+    migrated.close();
+    migrated = openDatabase(dbPath);
+    assert.equal(migrated.prepare('SELECT amount_cents FROM bookings WHERE id = ?').get('booking').amount_cents, 5000);
+    assert.equal(migrated.prepare('SELECT payment_state FROM bookings WHERE id = ?').get('booking').payment_state, 'idle');
   } finally {
     migrated?.close();
     rmSync(directory, { recursive: true, force: true });

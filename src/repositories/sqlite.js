@@ -39,6 +39,7 @@ function bookingFromRow(row) {
     quantity: row.quantity,
     amountCents: row.amount_cents,
     status: row.status,
+    paymentState: row.payment_state ?? 'idle',
     createdAt: row.created_at,
     chargeId: row.charge_id ?? undefined,
     paidAt: row.paid_at ?? undefined,
@@ -171,6 +172,35 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
         .map(eventFromRow);
     },
 
+    async assignStaffToEvent(eventId, staffUserId, assignedAt = new Date().toISOString()) {
+      db.prepare(
+        `INSERT INTO event_staff_assignments (event_id, staff_user_id, assigned_at)
+         VALUES (?, ?, ?) ON CONFLICT(event_id, staff_user_id) DO NOTHING`,
+      ).run(eventId, staffUserId, assignedAt);
+      return this.isStaffAssignedToEvent(eventId, staffUserId);
+    },
+    async removeStaffFromEvent(eventId, staffUserId) {
+      const result = db.prepare(
+        'DELETE FROM event_staff_assignments WHERE event_id = ? AND staff_user_id = ?',
+      ).run(eventId, staffUserId);
+      return result.changes === 1;
+    },
+    async isStaffAssignedToEvent(eventId, staffUserId) {
+      return Boolean(db.prepare(
+        'SELECT 1 FROM event_staff_assignments WHERE event_id = ? AND staff_user_id = ?',
+      ).get(eventId, staffUserId));
+    },
+    async listStaffForEvent(eventId) {
+      return db.prepare(
+        `SELECT users.id, users.email, users.name, event_staff_assignments.assigned_at
+         FROM event_staff_assignments
+         JOIN users ON users.id = event_staff_assignments.staff_user_id
+         WHERE event_staff_assignments.event_id = ? ORDER BY users.email`,
+      ).all(eventId).map((row) => ({
+        id: row.id, email: row.email, name: row.name ?? null, assignedAt: row.assigned_at,
+      }));
+    },
+
     async insertTier(tier) {
       const location = tier.locationId
         ? await this.findLocation(tier.locationId)
@@ -222,13 +252,111 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
       ).run(quantity, tierId, quantity);
       return result.changes === 1;
     },
+    async claimPayment(reference, userId) {
+      const result = db.prepare(
+        `UPDATE bookings SET payment_state = 'processing'
+         WHERE reference = ? AND user_id = ? AND status = 'pending' AND payment_state = 'idle'`,
+      ).run(reference, userId);
+      return result.changes === 1;
+    },
+    async releasePaymentClaim(reference) {
+      const result = db.prepare(
+        `UPDATE bookings SET payment_state = 'idle'
+         WHERE reference = ? AND status = 'pending' AND payment_state = 'processing'`,
+      ).run(reference);
+      return result.changes === 1;
+    },
+    async completePayment(reference, chargeId, paidAt) {
+      const result = db.prepare(
+        `UPDATE bookings
+         SET status = 'paid', charge_id = ?, paid_at = ?, payment_state = 'idle'
+         WHERE reference = ? AND status = 'pending' AND payment_state = 'processing'`,
+      ).run(chargeId, paidAt, reference);
+      return result.changes === 1 ? this.findBookingByReference(reference) : undefined;
+    },
+    async cancelPendingBooking(reference, userId, cancelledAt) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const booking = db.prepare(
+          `SELECT * FROM bookings
+           WHERE reference = ? AND user_id = ? AND status = 'pending' AND payment_state = 'idle'`,
+        ).get(reference, userId);
+        if (!booking) {
+          db.exec('ROLLBACK');
+          return undefined;
+        }
+        const changed = db.prepare(
+          `UPDATE bookings SET status = 'cancelled', cancelled_at = ?
+           WHERE reference = ? AND user_id = ? AND status = 'pending' AND payment_state = 'idle'`,
+        ).run(cancelledAt, reference, userId);
+        if (changed.changes !== 1) {
+          db.exec('ROLLBACK');
+          return undefined;
+        }
+        const released = db.prepare(
+          'UPDATE ticket_tiers SET sold = sold - ? WHERE id = ? AND sold >= ?',
+        ).run(booking.quantity, booking.tier_id, booking.quantity);
+        if (released.changes !== 1) throw new Error('Could not release seats for cancelled booking.');
+        const cancelled = bookingFromRow(db.prepare('SELECT * FROM bookings WHERE reference = ?').get(reference));
+        db.exec('COMMIT');
+        return cancelled;
+      } catch (error) {
+        try { db.exec('ROLLBACK'); } catch {}
+        throw error;
+      }
+    },
+    async claimRefund(reference, userId) {
+      const result = db.prepare(
+        `UPDATE bookings SET payment_state = 'refunding'
+         WHERE reference = ? AND user_id = ? AND status = 'paid' AND payment_state = 'idle'`,
+      ).run(reference, userId);
+      return result.changes === 1;
+    },
+    async releaseRefundClaim(reference) {
+      const result = db.prepare(
+        `UPDATE bookings SET payment_state = 'idle'
+         WHERE reference = ? AND status = 'paid' AND payment_state = 'refunding'`,
+      ).run(reference);
+      return result.changes === 1;
+    },
+    async completeRefund(reference, userId, refundId, refundedAt) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const booking = db.prepare(
+          `SELECT * FROM bookings
+           WHERE reference = ? AND user_id = ? AND status = 'paid' AND payment_state = 'refunding'`,
+        ).get(reference, userId);
+        if (!booking) {
+          db.exec('ROLLBACK');
+          return undefined;
+        }
+        const changed = db.prepare(
+          `UPDATE bookings SET status = 'refunded', refund_id = ?, refunded_at = ?, payment_state = 'idle'
+           WHERE reference = ? AND user_id = ? AND status = 'paid' AND payment_state = 'refunding'`,
+        ).run(refundId, refundedAt, reference, userId);
+        if (changed.changes !== 1) {
+          db.exec('ROLLBACK');
+          return undefined;
+        }
+        const released = db.prepare(
+          'UPDATE ticket_tiers SET sold = sold - ? WHERE id = ? AND sold >= ?',
+        ).run(booking.quantity, booking.tier_id, booking.quantity);
+        if (released.changes !== 1) throw new Error('Could not release seats for refunded booking.');
+        const refunded = bookingFromRow(db.prepare('SELECT * FROM bookings WHERE reference = ?').get(reference));
+        db.exec('COMMIT');
+        return refunded;
+      } catch (error) {
+        try { db.exec('ROLLBACK'); } catch {}
+        throw error;
+      }
+    },
     async expirePendingBooking(booking, cancelledAt) {
       try {
         db.exec('BEGIN');
         const result = db.prepare(
           `UPDATE bookings
            SET status = 'cancelled', cancelled_at = ?
-           WHERE reference = ? AND status = 'pending'`,
+           WHERE reference = ? AND status = 'pending' AND payment_state = 'idle'`,
         ).run(cancelledAt, booking.reference);
 
         if (result.changes !== 1) {
@@ -329,7 +457,7 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
       const result = db.prepare(
         `UPDATE bookings
          SET status = 'checked_in', checked_at = ?
-         WHERE reference = ? AND status = 'paid'`,
+         WHERE reference = ? AND status = 'paid' AND payment_state = 'idle'`,
       ).run(checkedAt, reference);
       return result.changes === 1;
     },

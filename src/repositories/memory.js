@@ -14,6 +14,7 @@ export function createMemoryRepository() {
   const tiers = new Map(); // tierId -> tier
   const locations = new Map(); // locationId -> location
   const bookings = new Map(); // reference -> booking  (O(1) lookup by reference)
+  const staffAssignments = new Map(); // eventId -> Set<staffUserId>
 
   return {
     async insertUser(user) {
@@ -52,6 +53,24 @@ export function createMemoryRepository() {
     },
     async listEventsByOrganizer(organizerId) {
       return [...events.values()].filter((event) => event.organizerId === organizerId).map(copy);
+    },
+    async assignStaffToEvent(eventId, staffUserId, assignedAt = new Date().toISOString()) {
+      const staff = staffAssignments.get(eventId) ?? new Map();
+      if (!staff.has(staffUserId)) staff.set(staffUserId, assignedAt);
+      staffAssignments.set(eventId, staff);
+      return true;
+    },
+    async removeStaffFromEvent(eventId, staffUserId) {
+      return staffAssignments.get(eventId)?.delete(staffUserId) ?? false;
+    },
+    async isStaffAssignedToEvent(eventId, staffUserId) {
+      return staffAssignments.get(eventId)?.has(staffUserId) ?? false;
+    },
+    async listStaffForEvent(eventId) {
+      return [...(staffAssignments.get(eventId) ?? new Map())].map(([id, assignedAt]) => {
+        const user = users.get(id);
+        return { id, email: user?.email, name: user?.name ?? null, assignedAt };
+      });
     },
 
     async insertTier(tier) {
@@ -96,7 +115,7 @@ export function createMemoryRepository() {
       const existing = bookings.get(booking.reference);
 
       // Only expire a booking that is still pending.
-      if (!existing || existing.status !== 'pending') {
+      if (!existing || existing.status !== 'pending' || existing.paymentState !== 'idle') {
         return undefined;
       }
 
@@ -122,7 +141,7 @@ export function createMemoryRepository() {
 
     async insertBooking(booking) {
       const locationId = booking.locationId ?? tiers.get(booking.tierId)?.locationId;
-      const saved = { ...booking, locationId };
+      const saved = { ...booking, locationId, paymentState: booking.paymentState ?? 'idle' };
       bookings.set(booking.reference, copy(saved));
       return copy(saved);
     },
@@ -144,6 +163,54 @@ export function createMemoryRepository() {
     },
     async updateBooking(booking) {
       bookings.set(booking.reference, copy(booking));
+      return copy(booking);
+    },
+    async claimPayment(reference, userId) {
+      const booking = bookings.get(reference);
+      if (!booking || booking.userId !== userId || booking.status !== 'pending' || booking.paymentState !== 'idle') return false;
+      booking.paymentState = 'processing';
+      return true;
+    },
+    async releasePaymentClaim(reference) {
+      const booking = bookings.get(reference);
+      if (!booking || booking.status !== 'pending' || booking.paymentState !== 'processing') return false;
+      booking.paymentState = 'idle';
+      return true;
+    },
+    async completePayment(reference, chargeId, paidAt) {
+      const booking = bookings.get(reference);
+      if (!booking || booking.status !== 'pending' || booking.paymentState !== 'processing') return undefined;
+      Object.assign(booking, { status: 'paid', chargeId, paidAt, paymentState: 'idle' });
+      return copy(booking);
+    },
+    async cancelPendingBooking(reference, userId, cancelledAt) {
+      const booking = bookings.get(reference);
+      if (!booking || booking.userId !== userId || booking.status !== 'pending' || booking.paymentState !== 'idle') return undefined;
+      const tier = tiers.get(booking.tierId);
+      if (!tier || tier.sold < booking.quantity) throw new Error('Could not release seats for cancelled booking.');
+      tier.sold -= booking.quantity;
+      Object.assign(booking, { status: 'cancelled', cancelledAt });
+      return copy(booking);
+    },
+    async claimRefund(reference, userId) {
+      const booking = bookings.get(reference);
+      if (!booking || booking.userId !== userId || booking.status !== 'paid' || booking.paymentState !== 'idle') return false;
+      booking.paymentState = 'refunding';
+      return true;
+    },
+    async releaseRefundClaim(reference) {
+      const booking = bookings.get(reference);
+      if (!booking || booking.status !== 'paid' || booking.paymentState !== 'refunding') return false;
+      booking.paymentState = 'idle';
+      return true;
+    },
+    async completeRefund(reference, userId, refundId, refundedAt) {
+      const booking = bookings.get(reference);
+      if (!booking || booking.userId !== userId || booking.status !== 'paid' || booking.paymentState !== 'refunding') return undefined;
+      const tier = tiers.get(booking.tierId);
+      if (!tier || tier.sold < booking.quantity) throw new Error('Could not release seats for refunded booking.');
+      tier.sold -= booking.quantity;
+      Object.assign(booking, { status: 'refunded', refundId, refundedAt, paymentState: 'idle' });
       return copy(booking);
     },
 

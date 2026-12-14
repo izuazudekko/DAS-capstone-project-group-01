@@ -9,7 +9,7 @@ describe('Build 7 API integration', () => {
   let baseUrl;
 
   before(async () => {
-    app = createApp({ tokenSecret: 'build7-integration-secret' });
+    app = createApp({ tokenSecret: 'build7-integration-secret', demoPaymentsEnabled: true });
     await new Promise((resolve, reject) => {
       app.server.once('error', reject);
       app.server.listen(0, '127.0.0.1', resolve);
@@ -60,7 +60,7 @@ describe('Build 7 API integration', () => {
     return login;
   }
 
-  it('signs up, logs in, creates and publishes, books, pays and cancels', async () => {
+  it('signs up, logs in, creates and publishes, books and cancels', async () => {
     const publicOrganizer = await signup('public-organizer@example.com', 'password1', 'organizer');
     assert.equal(publicOrganizer.status, 400);
     assert.equal(publicOrganizer.body.error.code, 'VALIDATION');
@@ -117,6 +117,8 @@ describe('Build 7 API integration', () => {
       body: { tierId: tier.body.id, quantity: 2 },
     });
     assert.equal(booking.status, 201);
+    assert.match(booking.body.reference, /^WK-/);
+    assert.equal(booking.body.status, 'pending');
     const paid = await request(`/api/bookings/${booking.body.reference}/pay`, {
       method: 'POST',
       token: attendee.body.token,
@@ -161,9 +163,7 @@ describe('Build 7 API integration', () => {
     assert.equal(pending.body.status, 'pending');
 
     const retriedPayment = await request(`/api/bookings/${retryBooking.body.reference}/pay`, {
-      method: 'POST',
-      token: attendee.body.token,
-      body: { paymentToken: 'tok_success' },
+      method: 'POST', token: attendee.body.token, body: { paymentToken: 'tok_success' },
     });
     assert.equal(retriedPayment.status, 200);
     assert.equal(retriedPayment.body.status, 'paid');
@@ -259,5 +259,46 @@ describe('Build 7 API integration', () => {
     assert.equal(otherCancel.body.error.code, 'NOT_FOUND');
     const forbiddenList = await request('/api/bookings', { token: organizerA.body.token });
     assert.equal(forbiddenList.status, 403);
+  });
+});
+
+describe('Public beta reservation-only mode', () => {
+  it('creates unpaid reservations without ticket access and blocks mock payment', async () => {
+    const app = createApp({ tokenSecret: 'public-beta-reservation-secret', demoPaymentsEnabled: false });
+    await new Promise((resolve, reject) => {
+      app.server.once('error', reject);
+      app.server.listen(0, '127.0.0.1', resolve);
+    });
+    const baseUrl = `http://127.0.0.1:${app.server.address().port}`;
+    const request = async (path, { method = 'GET', token, body } = {}) => {
+      const response = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    try {
+      const signup = await request('/api/auth/signup', { method: 'POST', body: { email: 'beta-reservation@example.com', password: 'password1' } });
+      const organizer = await app.repository.insertUser({ id: 'beta-organizer', email: 'beta-organizer@example.com', role: 'organizer', passwordHash: await hashPassword('password1'), createdAt: new Date().toISOString() });
+      void organizer;
+      const organizerLogin = await request('/api/auth/login', { method: 'POST', body: { email: 'beta-organizer@example.com', password: 'password1' } });
+      const event = await request('/api/events', { method: 'POST', token: organizerLogin.body.token, body: { title: 'Beta Workshop', city: 'Ikeja', startsAt: '2027-02-10T18:00:00Z' } });
+      const tier = await request(`/api/events/${event.body.id}/tiers`, { method: 'POST', token: organizerLogin.body.token, body: { name: 'General', priceCents: 1000, capacity: 2 } });
+      await request(`/api/events/${event.body.id}/publish`, { method: 'POST', token: organizerLogin.body.token });
+      const booking = await request('/api/bookings', { method: 'POST', token: signup.body.token, body: { tierId: tier.body.id, quantity: 1 } });
+      assert.equal(booking.status, 201);
+      assert.equal(booking.body.status, 'pending');
+      assert.equal(booking.body.paymentStatus, 'unpaid');
+      assert.match(booking.body.reference, /^WK-/);
+      const detail = await request(`/api/bookings/${booking.body.reference}`, { token: signup.body.token });
+      assert.equal(detail.body.ticketCode, undefined);
+      const pay = await request(`/api/bookings/${booking.body.reference}/pay`, { method: 'POST', token: signup.body.token, body: { paymentToken: 'tok_success' } });
+      assert.equal(pay.status, 409);
+      assert.equal(pay.body.error.code, 'INVALID_STATE');
+    } finally {
+      await new Promise((resolve) => app.server.close(resolve));
+      app.repository.close?.();
+    }
   });
 });

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DEMO PAYMENT ONLY | CraftLab</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="hero"><p class="eyebrow">CraftLab • DEMO PAYMENT ONLY</p><h1>Demo card checkout</h1>
+        <p>This fictional test checkout does not move money. Never enter real card details, a real CVV, or a real PIN.</p></header>
+      <p id="checkout-error" class="errors" role="alert"></p>
+      <form id="demo-card-form" class="card" autocomplete="off">
+        <p id="reservation"></p>
+        <div class="field"><label for="card-number">Sample card number</label><input id="card-number" inputmode="numeric" autocomplete="off" required /></div>
+        <div class="field"><label for="expiry">Expiry (MM/YY)</label><input id="expiry" autocomplete="off" required /></div>
+        <div class="field"><label for="cvv">Sample CVV</label><input id="cvv" inputmode="numeric" autocomplete="off" required /></div>
+        <div class="field"><label for="pin">Demo PIN (not a bank PIN)</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" required /></div>
+        <p class="meta">Test values: 4242 4242 4242 4242 · 12/28 · 123 · 1234</p>
+        <button class="button" type="submit">Simulate successful payment</button>
+      </form>
+    </main>
+    <script type="module" src="/js/demoCheckout.js"></script>
+    <script type="module" src="/js/backNavigation.js"></script>
+  </body>
+</html>

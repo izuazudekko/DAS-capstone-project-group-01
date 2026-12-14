@@ -1,6 +1,6 @@
 # CraftLab: Workshop & Studio Seat Booking (Course Capstone)
 
-**Instructors publish studio workshops. Makers reserve seats. Studio staff check makers in with QR passes.**
+**Organizers publish workshops. Customers reserve seats. Assigned staff check in paid ticket holders.**
 
 This project builds a full-stack studio booking platform across nine weekly Build milestones in plain JavaScript (Node.js ES modules, zero external packages).
 
@@ -15,8 +15,10 @@ This project builds a full-stack studio booking platform across nine weekly Buil
 | Role | Capabilities |
 | :--- | :--- |
 | **Instructor** | Create, edit, and publish workshops and pass tiers; view reservations for their own workshops only. |
-| **Maker (Attendee)** | Browse and search workshops, reserve seats, complete mock payment, cancel for a refund, join waitlists, and view their passes. |
-| **Studio Staff** | Scan QR passes at the studio door for workshops they are assigned to. Nothing else. |
+| **Customer (Attendee)** | Register, browse and search workshops, reserve seats without payment, cancel unpaid reservations, join waitlists, and view reservation status. Unpaid reservations do not grant admission and expire after 15 minutes. |
+| **Staff** | Scan paid QR tickets for workshops they are assigned to. Unpaid reservations cannot be checked in. |
+
+Online payment is not available in the public beta. The retained mock-payment implementation is not available through the public booking API; no real payment gateway is connected.
 
 ## Project Layout
 

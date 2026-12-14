@@ -13,6 +13,8 @@ const repository = createSqliteRepository({
 });
 const { server } = createApp({
   repository,
+  trustedProxyIps: process.env.TRUSTED_PROXY_IPS,
+  demoPaymentsEnabled: process.env.DEMO_PAYMENTS_ENABLED === 'true',
   ...authConfig,
   ...ticketConfig,
 });

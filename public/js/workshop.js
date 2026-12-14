@@ -1,5 +1,4 @@
 import { api } from '/js/api.js';
-import { resolveDemoPayment } from '/js/mockPayment.js';
 import { getToken, getUser } from '/js/session.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -68,10 +67,8 @@ function showBookingForm(workshop) {
   quantityField.append(quantityLabel, quantity);
 
   const total = document.createElement('p');
-  total.className = 'total';
-  const totalValue = document.createElement('strong');
-  totalValue.id = 'booking-total';
-  total.append('Total payable: ', totalValue);
+  total.className = 'meta';
+  total.textContent = 'Online payment is unavailable. Reservations are unpaid, do not grant admission, and expire in 15 minutes.';
   const methodLabel = document.createElement('label');
   methodLabel.htmlFor = 'payment-method';
   methodLabel.textContent = 'Simulated payment method';
@@ -102,22 +99,14 @@ function showBookingForm(workshop) {
   demoHint.textContent = 'Demo only. Use 1234 to approve or 0000 to simulate a decline. Never enter your real bank PIN.';
 
   const form = document.createElement('form');
-  form.append(
-    locationField,
-    tierField,
-    quantityField,
-    total,
-    methodField,
-    pinField,
-    demoHint,
-  );
+  form.append(locationField, tierField, quantityField, total);
   const feedback = document.createElement('p');
   feedback.className = 'errors';
   feedback.setAttribute('role', 'alert');
   const submit = document.createElement('button');
   submit.className = 'button';
   submit.type = 'submit';
-  submit.textContent = 'Pay now';
+  submit.textContent = 'Reserve tickets';
   form.append(feedback, submit);
   $('#booking').replaceChildren(
     Object.assign(document.createElement('h2'), { textContent: 'Book this workshop' }),
@@ -138,7 +127,7 @@ function showBookingForm(workshop) {
   }
   function updateTotal() {
     const selected = tiers.find((tier) => tier.id === tierSelect.value);
-    totalValue.textContent = money(selected.priceCents * Number(quantity.value || 0));
+    if (!selected) return;
   }
 
   function updateTierLimit() {
@@ -161,36 +150,15 @@ function showBookingForm(workshop) {
       feedback.textContent = 'Choose a valid ticket quantity.';
       return;
     }
-    const payment = resolveDemoPayment(method.value, pin.value);
-    if (payment.error) {
-      feedback.textContent = payment.error;
-      pin.focus();
-      return;
-    }
-    pin.value = '';
     submit.disabled = true;
     try {
-      if (!bookingReference) {
-        const booking = await api('/api/bookings', {
+      const booking = await api('/api/bookings', {
           method: 'POST',
           body: { locationId: locationSelect.value, tierId: selected.id, quantity: count },
         });
-        bookingReference = booking.reference;
-        locationSelect.disabled = true;
-        tierSelect.disabled = true;
-        quantity.disabled = true;
-      }
-      const paid = await api(`/api/bookings/${bookingReference}/pay`, {
-        method: 'POST',
-        body: { paymentToken: payment.paymentToken },
-      });
+      bookingReference = booking.reference;
       feedback.className = 'success';
-      feedback.textContent = `Booking confirmed: ${paid.reference} — ${paid.location?.city}, ${paid.location?.state}. Paid ${money(paid.amountCents)}. `;
-      const ticketLink = document.createElement('a');
-      ticketLink.href = '/tickets.html';
-      ticketLink.textContent = 'View my ticket';
-      feedback.append(ticketLink);
-      submit.hidden = true;
+      location.assign(`/demo-checkout.html?reference=${encodeURIComponent(booking.reference)}`);
     } catch (error) {
       feedback.textContent = bookingReference
         ? `${error.message} Your booking is still pending; you can retry the simulated payment.`

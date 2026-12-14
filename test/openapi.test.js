@@ -9,7 +9,7 @@ describe('Build 7 OpenAPI document', () => {
   const router = createRouter();
   router.get('/health', () => {});
   router.get('/openapi.json', () => {});
-  registerApiRoutes(router, { eventService: {}, bookingService: {} });
+  registerApiRoutes(router, { eventService: {}, bookingService: {}, checkinService: {}, waitlistService: {} });
   registerAuthRoutes(router, { authService: {} });
 
   const operations = Object.entries(openApiDocument.paths).flatMap(([path, methods]) =>
@@ -37,6 +37,9 @@ describe('Build 7 OpenAPI document', () => {
       'GET /api/events/{id}',
       'POST /api/events/{id}/tiers',
       'POST /api/events/{id}/locations',
+      'GET /api/events/{id}/staff',
+      'POST /api/events/{id}/staff',
+      'DELETE /api/events/{id}/staff/{staffUserId}',
       'POST /api/locations/{id}/tiers',
       'PATCH /api/locations/{id}',
       'PATCH /api/ticket-tiers/{id}',
