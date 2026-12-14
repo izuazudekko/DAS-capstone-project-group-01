@@ -8,7 +8,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "start": "node src/server.js",
+    "start": "node --env-file=.env src/server.js",
     "seed": "node scripts/seed.js",
     "oversell": "node scripts/oversell-demo.js",
     "demo": "node scripts/demo.js",
