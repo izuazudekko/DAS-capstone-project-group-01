@@ -19,6 +19,7 @@ function tierFromRow(row) {
   return {
     id: row.id,
     eventId: row.event_id,
+    locationId: row.location_id ?? undefined,
     name: row.name,
     priceCents: row.price_cents,
     capacity: row.capacity,
@@ -33,6 +34,7 @@ function bookingFromRow(row) {
     reference: row.reference,
     userId: row.user_id,
     eventId: row.event_id,
+    locationId: row.location_id ?? undefined,
     tierId: row.tier_id,
     quantity: row.quantity,
     amountCents: row.amount_cents,
@@ -113,7 +115,28 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
         event.startsAt,
         event.status,
       );
+      db.prepare('INSERT INTO event_locations (id, event_id, state, city, venue) VALUES (?, ?, ?, ?, ?)')
+        .run(event.locationId ?? `legacy-${event.id}`, event.id, event.state ?? event.region ?? '', event.city, event.venue ?? '');
       return eventFromRow(db.prepare('SELECT * FROM events WHERE id = ?').get(event.id));
+    },
+
+    async insertLocation(location) {
+      db.prepare('INSERT INTO event_locations (id, event_id, state, city, venue) VALUES (?, ?, ?, ?, ?)')
+        .run(location.id, location.eventId, location.state, location.city, location.venue ?? '');
+      return this.findLocation(location.id);
+    },
+    async findLocation(id) {
+      const row = db.prepare('SELECT * FROM event_locations WHERE id = ?').get(id);
+      return row && { id: row.id, eventId: row.event_id, state: row.state, city: row.city, venue: row.venue };
+    },
+    async updateLocation(location) {
+      db.prepare('UPDATE event_locations SET state = ?, city = ?, venue = ? WHERE id = ?')
+        .run(location.state, location.city, location.venue ?? '', location.id);
+      return this.findLocation(location.id);
+    },
+    async listLocationsForEvent(eventId) {
+      return db.prepare('SELECT * FROM event_locations WHERE event_id = ? ORDER BY rowid').all(eventId)
+        .map((row) => ({ id: row.id, eventId: row.event_id, state: row.state, city: row.city, venue: row.venue }));
     },
 
     async findEvent(id) {
@@ -149,10 +172,14 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
     },
 
     async insertTier(tier) {
+      const location = tier.locationId
+        ? await this.findLocation(tier.locationId)
+        : (await this.listLocationsForEvent(tier.eventId))[0];
+      if (!location || location.eventId !== tier.eventId) throw new Error('A valid workshop location is required for a ticket tier.');
       db.prepare(
-        `INSERT INTO ticket_tiers (id, event_id, name, price_cents, capacity, sold)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(tier.id, tier.eventId, tier.name, tier.priceCents, tier.capacity, tier.sold);
+        `INSERT INTO ticket_tiers (id, event_id, location_id, name, price_cents, capacity, sold)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(tier.id, tier.eventId, location.id, tier.name, tier.priceCents, tier.capacity, tier.sold);
       return tierFromRow(db.prepare('SELECT * FROM ticket_tiers WHERE id = ?').get(tier.id));
     },
 
@@ -172,6 +199,10 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
         .prepare('SELECT * FROM ticket_tiers WHERE event_id = ?')
         .all(eventId)
         .map(tierFromRow);
+    },
+
+    async listTiersForLocation(locationId) {
+      return db.prepare('SELECT * FROM ticket_tiers WHERE location_id = ?').all(locationId).map(tierFromRow);
     },
 
     async reserveSeats(tierId, quantity) {
@@ -234,16 +265,17 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
       ensureUser(booking.userId);
       db.prepare(
       `INSERT INTO bookings (
-      id, reference, user_id, event_id, tier_id, quantity,
+      id, reference, user_id, event_id, tier_id, location_id, quantity,
       amount_cents, status, created_at, charge_id, paid_at, cancelled_at,
       refund_id, refunded_at
-      ) VALUES (?, ?, ?,  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?,  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         booking.id,
         booking.reference,
         booking.userId,
         booking.eventId,
         booking.tierId,
+        booking.locationId ?? (await this.findTier(booking.tierId))?.locationId ?? null,
         booking.quantity,
         booking.amountCents,
         booking.status,
@@ -270,6 +302,9 @@ export function createSqliteRepository({ dbPath = ':memory:' } = {}) {
         )
         .all(userId)
         .map(bookingFromRow);
+    },
+    async listBookingsForLocation(locationId) {
+      return db.prepare('SELECT * FROM bookings WHERE location_id = ? ORDER BY created_at DESC').all(locationId).map(bookingFromRow);
     },
 
     async updateBooking(booking) {

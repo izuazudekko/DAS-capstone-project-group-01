@@ -52,12 +52,14 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
       if (input === null || typeof input !== 'object' || Array.isArray(input)) {
         throw new DomainError('VALIDATION', 'Request body must be a JSON object');
       }
-      const { tierId, quantity } = input;
+      const { tierId, quantity, locationId } = input;
       requireText(tierId, 'tierId');
       requireQuantity(quantity);
 
       const tier = await repository.findTier(tierId);
       if (!tier) throw new DomainError('NOT_FOUND', 'Ticket tier not found');
+      const selectedLocationId = locationId ?? tier.locationId;
+      if (selectedLocationId !== tier.locationId) throw new DomainError('VALIDATION', 'Ticket category does not belong to the selected location');
       const event = await repository.findEvent(tier.eventId);
       if (!event || event.status !== 'published') {
         throw new DomainError('INVALID_STATE', 'This event is not open for booking');
@@ -76,18 +78,21 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
         userId,
         eventId: event.id,
         tierId,
+        locationId: selectedLocationId,
         quantity,
         amountCents: tier.priceCents * quantity,
         status: 'pending',
         createdAt: now().toISOString(),
       };
+      let savedBooking;
       try {
-        return toPublicBooking(await repository.insertBooking(booking));
+        savedBooking = await repository.insertBooking(booking);
       } catch (error) {
         // The seats are ours but the booking was not saved: give them back.
         await repository.releaseSeats(tierId, quantity);
         throw error;
       }
+      return { ...toPublicBooking(savedBooking), location: await repository.findLocation(selectedLocationId) };
     },
 
     // The caller's own bookings, newest first, each with enough about the event
@@ -103,6 +108,7 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
           return {
             ...withTicket(booking),
             event: event && { title: event.title, city: event.city, venue: event.venue, startsAt: event.startsAt },
+            location: await repository.findLocation(booking.locationId ?? tier?.locationId),
             tierName: tier?.name,
           };
         }),
@@ -132,7 +138,7 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
       }
 
       const paid = { ...booking, status: 'paid', chargeId: charge.chargeId, paidAt: now().toISOString() };
-      return withTicket(await repository.updateBooking(paid));
+      return { ...withTicket(await repository.updateBooking(paid)), location: await repository.findLocation(booking.locationId) };
     },
 
    async cancel(actorId, reference) {

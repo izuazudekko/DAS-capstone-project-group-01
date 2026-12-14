@@ -22,6 +22,15 @@ CREATE TABLE IF NOT EXISTS events (
   FOREIGN KEY (organizer_id) REFERENCES users(id)
 );
 
+CREATE TABLE IF NOT EXISTS event_locations (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL,
+  venue TEXT NOT NULL DEFAULT '',
+  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS ticket_tiers (
   id TEXT PRIMARY KEY,
   event_id TEXT NOT NULL,
@@ -29,6 +38,7 @@ CREATE TABLE IF NOT EXISTS ticket_tiers (
   price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
   capacity INTEGER NOT NULL CHECK (capacity >= 1),
   sold INTEGER NOT NULL DEFAULT 0 CHECK (sold >= 0 AND sold <= capacity),
+  location_id TEXT REFERENCES event_locations(id),
   FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
 );
 
@@ -43,6 +53,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'paid', 'cancelled', 'refunded', 'checked_in')),
   created_at TEXT NOT NULL,
+  location_id TEXT REFERENCES event_locations(id),
     charge_id TEXT,
   paid_at TEXT,
   cancelled_at TEXT,

@@ -18,7 +18,11 @@ if (user) {
       status.textContent = `Status: ${booking.status}`;
       const reference = document.createElement('p');
       reference.textContent = `Reference: ${booking.reference}`;
-      card.append(title, tier, status, reference);
+      const location = document.createElement('p');
+      location.textContent = booking.location
+        ? `Location: ${booking.location.city}, ${booking.location.state}${booking.location.venue ? ` — ${booking.location.venue}` : ''}`
+        : `Location: ${booking.event?.city || 'Workshop location'}`;
+      card.append(title, tier, status, reference, location);
 
       if (booking.status === 'paid' || booking.status === 'checked_in') {
         const qr = document.createElement('div');

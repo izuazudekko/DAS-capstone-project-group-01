@@ -1,6 +1,7 @@
 import { api } from '/js/api.js';
 import { resolveDemoPayment } from '/js/mockPayment.js';
 import { getToken, getUser } from '/js/session.js';
+import { REGION_CITIES, fillCityOptions } from '/js/locations.js';
 
 const $ = (selector) => document.querySelector(selector);
 const naira = (kobo) =>
@@ -29,20 +30,26 @@ let searchSequence = 0;
 
 function restoreFilters() {
   const params = new URLSearchParams(window.location.search);
-  for (const id of ['q', 'city', 'max', 'sort']) {
+  for (const id of ['q', 'state', 'max', 'sort']) {
     const value = params.get(id);
     if (value !== null) $(`#${id}`).value = value;
   }
   $('#avail').checked = params.get('available') === 'true';
 }
 
-async function loadCities() {
-  const cities = await api('/api/events/cities');
-  const select = $('#city');
+function loadRegions() {
+  for (const state of Object.keys(REGION_CITIES)) $('#state').add(new Option(state, state));
+  fillCityOptions($('#city'), $('#state').value);
+}
+
+async function loadAllCities() {
   const selected = new URLSearchParams(window.location.search).get('city') || '';
-  select.replaceChildren(new Option('All available cities', ''));
-  for (const city of cities) select.add(new Option(city, city));
-  if ([...select.options].some((option) => option.value === selected)) {
+  if ($('#state').value) fillCityOptions($('#city'), $('#state').value, selected);
+  else {
+    const cities = await api('/api/events/cities');
+    const select = $('#city');
+    select.replaceChildren(new Option('All available cities', ''));
+    for (const city of cities) select.add(new Option(city, city));
     select.value = selected;
   }
 }
@@ -61,12 +68,14 @@ function earliestPrice(event) {
 function renderEvents() {
   const query = $('#q').value.trim();
   const city = $('#city').value;
+  const state = $('#state').value;
   const maxNaira = $('#max').value;
   const onlyAvailable = $('#avail').checked;
   const sort = $('#sort').value;
   const params = new URLSearchParams();
   if (query) params.set('q', query);
   if (city) params.set('city', city);
+  if (state) params.set('state', state);
   if (maxNaira !== '') params.set('maxPriceCents', String(Math.round(Number(maxNaira) * 100)));
   if (onlyAvailable) params.set('onlyAvailable', 'true');
   params.set('sort', sort);
@@ -74,6 +83,7 @@ function renderEvents() {
   const pageParams = new URLSearchParams();
   if (query) pageParams.set('q', query);
   if (city) pageParams.set('city', city);
+  if (state) pageParams.set('state', state);
   if (maxNaira !== '') pageParams.set('max', maxNaira);
   if (sort !== 'date') pageParams.set('sort', sort);
   if (onlyAvailable) pageParams.set('available', 'true');
@@ -99,7 +109,7 @@ function renderEvents() {
           href: `/workshop.html?${detailsParams}`,
         }, event.title)),
         element('p', { class: 'meta' },
-          `${event.venue}, ${event.city} \u2022 From ${naira(earliestPrice(event))}`),
+          `${(event.locations || []).map((location) => `${location.city}, ${location.state}`).join(' · ') || `${event.venue}, ${event.city}`} \u2022 From ${naira(earliestPrice(event))}`),
         element('p', {}, `${new Date(event.startsAt).toLocaleString('en-NG')}`),
         event.description ? element('p', {}, event.description) : '',
         element('p', { class: 'meta' },
@@ -125,37 +135,24 @@ function openCheckout(event) {
     window.location.href = `/login.html?returnTo=${encodeURIComponent(returnTo)}`;
     return;
   }
-  const availableTiers = (event.tiers || []).filter((tier) =>
-    (tier.seatsLeft ?? tier.capacity - tier.sold) > 0);
-  if (availableTiers.length === 0) return;
-
-  const tier = availableTiers[0];
+  const availableLocations = (event.locations || []).filter((location) => location.tiers.some((tier) => tier.seatsLeft > 0));
+  if (!availableLocations.length) return;
+  const location = availableLocations[0];
   session = {
     event,
-    tierId: tier.id,
+    locationId: location.id,
+    tierId: location.tiers.find((candidate) => candidate.seatsLeft > 0).id,
     quantity: 1,
     bookingReference: null,
   };
 
-  const tierInputs = availableTiers.map((option) =>
-    element('div', { class: 'tier' },
-      element('input', {
-        type: 'radio',
-        name: 'tier',
-        id: `tier-${option.id}`,
-        value: option.id,
-        onchange: () => {
-          session.tierId = option.id;
-          syncQuantity();
-        },
-        ...(option.id === tier.id ? { checked: '' } : {}),
-      }),
-      element('label', { for: `tier-${option.id}` },
-        `${option.name} \u2013 ${naira(option.priceCents)}`),
-    ));
+  const locationSelect = element('select', { id: 'location-choice', required: '' },
+    ...availableLocations.map((item) => element('option', { value: item.id }, `${item.city}, ${item.state}`)));
+  const tierField = element('fieldset', { id: 'tier-options' });
 
   const form = element('form', { id: 'pay-form', onsubmit: pay },
-    element('fieldset', {}, element('legend', {}, 'Choose a ticket tier'), ...tierInputs),
+    element('div', { class: 'field' }, element('label', { for: 'location-choice' }, 'Location'), locationSelect),
+    tierField,
     element('div', { class: 'field' },
       element('label', { for: 'qty' }, 'Number of seats'),
       element('input', { id: 'qty', type: 'number', min: '1', value: '1', oninput: updateTotal })),
@@ -189,10 +186,27 @@ function openCheckout(event) {
 
   $('#checkout').replaceChildren(
     element('h2', { id: 'co-h' }, `Checkout: ${event.title}`),
-    element('p', { class: 'meta' }, `${event.venue}, ${event.city}`),
+    element('p', { class: 'meta', id: 'checkout-location' }),
     form,
   );
   $('#checkout').hidden = false;
+  locationSelect.addEventListener('change', () => {
+    session.locationId = locationSelect.value;
+    renderTierOptions();
+  });
+  function renderTierOptions() {
+    const selectedLocation = availableLocations.find((item) => item.id === session.locationId);
+    const availableTiers = selectedLocation.tiers.filter((tier) => tier.seatsLeft > 0);
+    session.tierId = availableTiers[0]?.id;
+    tierField.replaceChildren(element('legend', {}, 'Choose a ticket category'), ...availableTiers.map((option, index) =>
+      element('div', { class: 'tier' },
+        element('input', { type: 'radio', name: 'tier', id: `tier-${option.id}`, value: option.id,
+          onchange: () => { session.tierId = option.id; syncQuantity(); }, ...(index === 0 ? { checked: '' } : {}) }),
+        element('label', { for: `tier-${option.id}` }, `${option.name} – ${naira(option.priceCents)} · ${option.seatsLeft} seats left`))));
+    $('#checkout-location').textContent = `${selectedLocation.city}, ${selectedLocation.state}${selectedLocation.venue ? ` — ${selectedLocation.venue}` : ''}`;
+    syncQuantity();
+  }
+  renderTierOptions();
   syncQuantity();
   updateTotal();
   $('#checkout').focus();
@@ -200,7 +214,7 @@ function openCheckout(event) {
 }
 
 function currentTier() {
-  return session.event.tiers.find((tier) => tier.id === session.tierId);
+  return session.event.locations.find((location) => location.id === session.locationId)?.tiers.find((tier) => tier.id === session.tierId);
 }
 
 function syncQuantity() {
@@ -250,9 +264,10 @@ async function pay(event) {
     if (!session.bookingReference) {
       const booking = await api('/api/bookings', {
         method: 'POST',
-        body: { tierId: tier.id, quantity },
+        body: { locationId: session.locationId, tierId: tier.id, quantity },
       });
       session.bookingReference = booking.reference;
+      $('#location-choice').disabled = true;
       document.querySelectorAll('#pay-form input[name="tier"]').forEach((input) => {
         input.disabled = true;
       });
@@ -264,7 +279,7 @@ async function pay(event) {
     });
     $('#checkout').replaceChildren(
       element('h2', { id: 'co-h' }, 'Booking confirmed'),
-      element('p', {}, `Reference ${paid.reference}: ${quantity} \u00D7 ${tier.name}. Paid ${naira(paid.amountCents)}.`),
+      element('p', {}, `Reference ${paid.reference}: ${quantity} × ${tier.name} at ${paid.location?.city}, ${paid.location?.state}. Paid ${naira(paid.amountCents)}.`),
       element('a', { class: 'button', href: '/tickets.html' }, 'View my ticket'),
       element('button', { class: 'button secondary', type: 'button', onclick: closeCheckout }, 'Back'),
     );
@@ -278,13 +293,12 @@ async function pay(event) {
   }
 }
 
+loadRegions();
 restoreFilters();
-loadCities().then(renderEvents).catch((error) => {
-  announce(`Could not load workshop locations: ${error.message}`);
-  renderEvents();
-});
+loadAllCities().then(renderEvents).catch(renderEvents);
 $('#filters').addEventListener('input', renderEvents);
+$('#state').addEventListener('change', () => { loadAllCities().then(renderEvents); });
 $('#filters').addEventListener('submit', (event) => event.preventEvent?.() || event.preventDefault());
 $('#filters').addEventListener('reset', () => {
-  setTimeout(renderEvents);
+  setTimeout(() => { loadAllCities().then(renderEvents).catch(renderEvents); });
 });

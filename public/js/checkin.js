@@ -19,7 +19,8 @@ if (user) {
           code: codeInput.value.trim(),
         },
       });
-      result.textContent = `ADMITTED — ${response.reference} at ${response.checkedAt}`;
+      const location = response.location ? ` — ${response.location.city}, ${response.location.state}` : '';
+      result.textContent = `ADMITTED — ${response.reference}${location} at ${response.checkedAt}`;
     } catch (error) {
       const details = error.details?.checkedAt
         ? ` First used: ${error.details.checkedAt}`

@@ -27,22 +27,25 @@ function showBookingForm(workshop) {
     return;
   }
 
-  const tiers = workshop.tiers.filter((tier) => tier.seatsLeft > 0);
-  if (!tiers.length) {
+  const locations = (workshop.locations ?? []).filter((item) => item.tiers.some((tier) => tier.seatsLeft > 0));
+  if (!locations.length) {
     $('#status').textContent = 'This workshop is sold out.';
     return;
   }
 
+  const locationSelect = document.createElement('select');
+  locationSelect.id = 'booking-location';
+  locations.forEach((item) => locationSelect.add(new Option(`${item.city}, ${item.state}`, item.id)));
+  const locationLabel = document.createElement('label');
+  locationLabel.htmlFor = locationSelect.id;
+  locationLabel.textContent = 'State/Region and city';
+  const locationField = document.createElement('div');
+  locationField.className = 'field';
+  locationField.append(locationLabel, locationSelect);
+  let tiers = [];
   const tierSelect = document.createElement('select');
   tierSelect.id = 'ticket-tier';
   tierSelect.setAttribute('aria-label', 'Ticket category');
-  for (const tier of tiers) {
-    const option = new Option(
-      `${tier.name} — ${money(tier.priceCents)} (${tier.seatsLeft} available)`,
-      tier.id,
-    );
-    tierSelect.add(option);
-  }
   const quantityLabel = document.createElement('label');
   quantityLabel.htmlFor = 'ticket-quantity';
   quantityLabel.textContent = 'Number of tickets';
@@ -50,7 +53,7 @@ function showBookingForm(workshop) {
   quantity.id = 'ticket-quantity';
   quantity.type = 'number';
   quantity.min = '1';
-  quantity.max = String(Math.min(tiers[0].seatsLeft, 10));
+  quantity.max = '10';
   quantity.value = '1';
   quantity.required = true;
 
@@ -100,6 +103,7 @@ function showBookingForm(workshop) {
 
   const form = document.createElement('form');
   form.append(
+    locationField,
     tierField,
     quantityField,
     total,
@@ -122,6 +126,16 @@ function showBookingForm(workshop) {
   $('#booking').hidden = false;
 
   let bookingReference = null;
+  function updateLocation() {
+    const selectedLocation = locations.find((item) => item.id === locationSelect.value);
+    tiers = selectedLocation.tiers.filter((tier) => tier.seatsLeft > 0);
+    tierSelect.replaceChildren(...tiers.map((tier) => new Option(
+      `${tier.name} — ${money(tier.priceCents)} (${tier.seatsLeft} available)`, tier.id,
+    )));
+    quantity.value = '1';
+    quantity.max = String(Math.min(tiers[0]?.seatsLeft ?? 1, 10));
+    updateTotal();
+  }
   function updateTotal() {
     const selected = tiers.find((tier) => tier.id === tierSelect.value);
     totalValue.textContent = money(selected.priceCents * Number(quantity.value || 0));
@@ -133,9 +147,10 @@ function showBookingForm(workshop) {
     if (Number(quantity.value) > Number(quantity.max)) quantity.value = quantity.max;
     updateTotal();
   }
+  locationSelect.addEventListener('change', updateLocation);
   tierSelect.addEventListener('change', updateTierLimit);
   quantity.addEventListener('input', updateTotal);
-  updateTotal();
+  updateLocation();
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -158,9 +173,10 @@ function showBookingForm(workshop) {
       if (!bookingReference) {
         const booking = await api('/api/bookings', {
           method: 'POST',
-          body: { tierId: selected.id, quantity: count },
+          body: { locationId: locationSelect.value, tierId: selected.id, quantity: count },
         });
         bookingReference = booking.reference;
+        locationSelect.disabled = true;
         tierSelect.disabled = true;
         quantity.disabled = true;
       }
@@ -169,7 +185,7 @@ function showBookingForm(workshop) {
         body: { paymentToken: payment.paymentToken },
       });
       feedback.className = 'success';
-      feedback.textContent = `Booking confirmed: ${paid.reference}. Paid ${money(paid.amountCents)}. `;
+      feedback.textContent = `Booking confirmed: ${paid.reference} — ${paid.location?.city}, ${paid.location?.state}. Paid ${money(paid.amountCents)}. `;
       const ticketLink = document.createElement('a');
       ticketLink.href = '/tickets.html';
       ticketLink.textContent = 'View my ticket';
@@ -195,7 +211,7 @@ async function loadWorkshop() {
   const description = document.createElement('p');
   description.textContent = workshop.description || 'Details for this workshop will be added by the organizer.';
   const location = document.createElement('p');
-  location.textContent = `${workshop.venue}, ${workshop.city}`;
+  location.textContent = (workshop.locations ?? []).map((item) => `${item.city}, ${item.state}${item.venue ? ` — ${item.venue}` : ''}`).join(' · ');
   const date = document.createElement('p');
   date.textContent = new Date(workshop.startsAt).toLocaleString();
   const organizer = document.createElement('p');
@@ -203,15 +219,22 @@ async function loadWorkshop() {
   const tiersHeading = document.createElement('h3');
   tiersHeading.textContent = 'Ticket categories';
   const tiers = document.createElement('ul');
-  for (const tier of workshop.tiers) {
+  for (const place of workshop.locations ?? []) {
     const item = document.createElement('li');
-    item.textContent = `${tier.name} — ${money(tier.priceCents)} — ${tier.seatsLeft} seats available`;
+    item.textContent = `${place.city}, ${place.state}${place.venue ? ` — ${place.venue}` : ''}`;
+    const categories = document.createElement('ul');
+    for (const tier of place.tiers) {
+      const category = document.createElement('li');
+      category.textContent = `${tier.name} — ${money(tier.priceCents)} — ${tier.seatsLeft} seats available`;
+      categories.append(category);
+    }
+    item.append(categories);
     tiers.append(item);
   }
   const book = document.createElement('button');
   book.className = 'button';
   book.textContent = 'Book now';
-  book.disabled = workshop.seatsLeft <= 0;
+  book.disabled = !(workshop.locations ?? []).some((place) => place.tiers.some((tier) => tier.seatsLeft > 0));
   book.addEventListener('click', () => showBookingForm(workshop));
   detail.append(heading, description, location, date, organizer, tiersHeading, tiers, book);
   detail.hidden = false;

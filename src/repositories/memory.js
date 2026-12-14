@@ -12,6 +12,7 @@ export function createMemoryRepository() {
   const users = new Map(); // userId -> user
   const events = new Map(); // eventId -> event
   const tiers = new Map(); // tierId -> tier
+  const locations = new Map(); // locationId -> location
   const bookings = new Map(); // reference -> booking  (O(1) lookup by reference)
 
   return {
@@ -31,8 +32,14 @@ export function createMemoryRepository() {
 
     async insertEvent(event) {
       events.set(event.id, copy(event));
+      const location = { id: event.locationId ?? `legacy-${event.id}`, eventId: event.id, state: event.state ?? event.region ?? '', city: event.city, venue: event.venue ?? '' };
+      locations.set(location.id, location);
       return copy(event);
     },
+    async insertLocation(location) { locations.set(location.id, copy(location)); return copy(location); },
+    async findLocation(id) { return copy(locations.get(id)); },
+    async updateLocation(location) { locations.set(location.id, copy(location)); return copy(location); },
+    async listLocationsForEvent(eventId) { return [...locations.values()].filter((location) => location.eventId === eventId).map(copy); },
     async findEvent(id) {
       return copy(events.get(id));
     },
@@ -48,8 +55,15 @@ export function createMemoryRepository() {
     },
 
     async insertTier(tier) {
-      tiers.set(tier.id, copy(tier));
-      return copy(tier);
+      if (tier.eventId === undefined && tier.locationId === undefined) {
+        tiers.set(tier.id, copy(tier));
+        return copy(tier);
+      }
+      const location = tier.locationId ? locations.get(tier.locationId) : [...locations.values()].find((item) => item.eventId === tier.eventId);
+      if (!location || location.eventId !== tier.eventId) throw new Error('A valid workshop location is required for a ticket tier.');
+      const saved = { ...tier, locationId: location.id };
+      tiers.set(tier.id, copy(saved));
+      return copy(saved);
     },
     async findTier(id) {
       return copy(tiers.get(id));
@@ -61,6 +75,7 @@ export function createMemoryRepository() {
     async listTiersForEvent(eventId) {
       return [...tiers.values()].filter((tier) => tier.eventId === eventId).map(copy);
     },
+    async listTiersForLocation(locationId) { return [...tiers.values()].filter((tier) => tier.locationId === locationId).map(copy); },
 
     // The same contract as sqlite.js: check and take the seats in one step.
     // There is no `await` between the check and the change, and JavaScript
@@ -106,8 +121,10 @@ export function createMemoryRepository() {
     },
 
     async insertBooking(booking) {
-      bookings.set(booking.reference, copy(booking));
-      return copy(booking);
+      const locationId = booking.locationId ?? tiers.get(booking.tierId)?.locationId;
+      const saved = { ...booking, locationId };
+      bookings.set(booking.reference, copy(saved));
+      return copy(saved);
     },
     async findBookingByReference(reference) {
       return copy(bookings.get(reference));
@@ -115,6 +132,9 @@ export function createMemoryRepository() {
     async listBookingsForUser(userId) {
       // Newest first, the same order as sqlite.js.
       return [...bookings.values()].filter((booking) => booking.userId === userId).reverse().map(copy);
+    },
+    async listBookingsForLocation(locationId) {
+      return [...bookings.values()].filter((booking) => booking.locationId === locationId).reverse().map(copy);
     },
     async listPendingBookings() {
       return [...bookings.values()]

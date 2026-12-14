@@ -16,6 +16,28 @@ export function openDatabase(dbPath = process.env.DB_PATH ?? DEFAULT_DB_PATH) {
   const database = new DatabaseSync(dbPath);
   database.exec('PRAGMA foreign_keys = ON');
   database.exec(readFileSync(SCHEMA_PATH, 'utf8'));
+  const tierColumns = database.prepare('PRAGMA table_info(ticket_tiers)').all();
+  if (!tierColumns.some((column) => column.name === 'location_id')) {
+    database.exec('ALTER TABLE ticket_tiers ADD COLUMN location_id TEXT REFERENCES event_locations(id)');
+  }
+  const bookingLocationColumns = database.prepare('PRAGMA table_info(bookings)').all();
+  if (!bookingLocationColumns.some((column) => column.name === 'location_id')) {
+    database.exec('ALTER TABLE bookings ADD COLUMN location_id TEXT REFERENCES event_locations(id)');
+  }
+  // Preserve every Build 10 tier and booking by giving each old event one location.
+  const events = database.prepare('SELECT * FROM events').all();
+  const insertLocation = database.prepare(
+    'INSERT INTO event_locations (id, event_id, state, city, venue) VALUES (?, ?, ?, ?, ?)',
+  );
+  for (const event of events) {
+    const existing = database.prepare('SELECT id FROM event_locations WHERE event_id = ? ORDER BY rowid LIMIT 1').get(event.id);
+    if (!existing) insertLocation.run(`legacy-${event.id}`, event.id, '', event.city, event.venue ?? '');
+    const location = database.prepare('SELECT id FROM event_locations WHERE event_id = ? ORDER BY rowid LIMIT 1').get(event.id);
+    database.prepare('UPDATE ticket_tiers SET location_id = ? WHERE event_id = ? AND location_id IS NULL').run(location.id, event.id);
+    database.prepare('UPDATE bookings SET location_id = (SELECT location_id FROM ticket_tiers WHERE ticket_tiers.id = bookings.tier_id) WHERE event_id = ? AND location_id IS NULL').run(event.id);
+  }
+  database.exec('CREATE INDEX IF NOT EXISTS idx_ticket_tiers_location_id ON ticket_tiers(location_id)');
+  database.exec('CREATE INDEX IF NOT EXISTS idx_bookings_location_id ON bookings(location_id)');
   const userColumns = database.prepare('PRAGMA table_info(users)').all();
   if (!userColumns.some((column) => column.name === 'password_hash')) {
     database.exec("ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''");

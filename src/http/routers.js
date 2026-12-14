@@ -11,6 +11,7 @@ function searchCriteria(query) {
   return {
     q: query.q,
     city: query.city,
+    state: query.state ?? query.region,
     from: query.from,
     to: query.to,
     maxPriceCents: toNumber(query.maxPriceCents),
@@ -42,6 +43,26 @@ export function registerApiRoutes(router, {
       status: 201,
       body: await eventService.addTier(user.sub, params.id, await readBody()),
     };
+  });
+
+  router.post('/api/events/:id/locations', async (request, _response, { params, readBody }) => {
+    const user = requireRole(request, 'organizer', guardOptions);
+    return { status: 201, body: await eventService.addLocation(user.sub, params.id, await readBody()) };
+  });
+
+  router.post('/api/locations/:id/tiers', async (request, _response, { params, readBody }) => {
+    const user = requireRole(request, 'organizer', guardOptions);
+    return { status: 201, body: await eventService.addLocationTier(user.sub, params.id, await readBody()) };
+  });
+
+  router.patch('/api/locations/:id', async (request, _response, { params, readBody }) => {
+    const user = requireRole(request, 'organizer', guardOptions);
+    return { status: 200, body: await eventService.updateLocation(user.sub, params.id, await readBody()) };
+  });
+
+  router.patch('/api/ticket-tiers/:id', async (request, _response, { params, readBody }) => {
+    const user = requireRole(request, 'organizer', guardOptions);
+    return { status: 200, body: await eventService.updateTier(user.sub, params.id, await readBody()) };
   });
 
   router.post('/api/events/:id/publish', async (request, _response, { params }) => {

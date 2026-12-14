@@ -30,6 +30,21 @@ describe('event search', () => {
       assert.deepEqual(titles(filterEvents(summaries, { city: 'lagos' })).sort(), ['Food Fair', 'Jazz Night']);
     });
 
+    it('filters by region and city together and scopes the price to that location', () => {
+      const multiLocation = [{
+        id: 'multi', title: 'One Workshop', city: 'Ikeja', venue: 'Lagos Studio',
+        startsAt: '2026-12-10T10:00:00Z', minPriceCents: 2000, seatsLeft: 10,
+        tiers: [{ name: 'Standard', priceCents: 2000 }],
+        locations: [
+          { state: 'Lagos State', city: 'Ikeja', tiers: [{ name: 'Standard', priceCents: 2500 }] },
+          { state: 'Rivers State', city: 'Port Harcourt', tiers: [{ name: 'Standard', priceCents: 2000 }] },
+        ],
+      }];
+      assert.equal(filterEvents(multiLocation, { state: 'Rivers State', city: 'Port Harcourt', maxPriceCents: 2000 }).length, 1);
+      assert.equal(filterEvents(multiLocation, { state: 'Lagos State', city: 'Ikeja', maxPriceCents: 2000 }).length, 0);
+      assert.equal(filterEvents(multiLocation, { state: 'Rivers State', city: 'Ikeja' }).length, 0);
+    });
+
     it('by text in the title or venue', () => {
       assert.deepEqual(titles(filterEvents(summaries, { q: 'summit' })), ['Tech Summit']);
       assert.deepEqual(titles(filterEvents(summaries, { q: 'ibadan hall' })), ['Sold Out Gig']);

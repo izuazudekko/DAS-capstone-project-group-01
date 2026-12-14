@@ -38,24 +38,41 @@ export function createEventService({ repository }) {
     return event;
   }
 
-  async function withTiers(event) {
+  async function withTiers(event, { includeBookings = false } = {}) {
     const tiers = await repository.listTiersForEvent(event.id);
+    const enrichedLocations = await locationsWithTiers(event.id, includeBookings);
     return {
       ...summarizeEvent(event, tiers),
       organizerId: event.organizerId,
       tiers: tiers.map((tier) => ({ ...tier, seatsLeft: tier.capacity - tier.sold })),
+      locations: enrichedLocations,
     };
+  }
+
+  async function locationsWithTiers(eventId, includeBookings = false) {
+    const locations = await repository.listLocationsForEvent(eventId);
+    return Promise.all(locations.map(async (location) => {
+      const locationTiers = await repository.listTiersForLocation(location.id);
+      return {
+        ...location,
+        tiers: locationTiers.map((tier) => ({ ...tier, seatsLeft: tier.capacity - tier.sold })),
+        ...(includeBookings ? {
+          bookings: (await repository.listBookingsForLocation(location.id)).map(({ reference, tierId, quantity, amountCents, status, createdAt }) => ({ reference, tierId, quantity, amountCents, status, createdAt })),
+        } : {}),
+      };
+    }));
   }
 
   return {
     async createEvent(actorId, input) {
       const organizerId = requireActor(actorId);
-      const { title, city, venue, description, startsAt } = requireObject(input);
+      const { title, city, venue, description, startsAt, state, region } = requireObject(input);
       const event = {
         id: newId(),
         organizerId,
         title: requireText(title, 'title'),
         city: requireText(city, 'city'),
+        state: String(state ?? region ?? '').trim(),
         venue: venue === undefined ? '' : String(venue).trim(),
         description: description === undefined ? '' : String(description).trim(),
         startsAt: requireDate(startsAt, 'startsAt'),
@@ -68,9 +85,13 @@ export function createEventService({ repository }) {
       const organizerId = requireActor(actorId);
       const { name, priceCents, capacity } = requireObject(input);
       await getOwnEvent(organizerId, eventId);
+      const locationId = input.locationId ?? (await repository.listLocationsForEvent(eventId))[0]?.id;
+      const location = locationId ? await repository.findLocation(locationId) : undefined;
+      if (!location || location.eventId !== eventId) throw new DomainError('VALIDATION', 'Choose a location belonging to this workshop');
       const tier = {
         id: newId(),
         eventId,
+        locationId,
         name: requireText(name, 'name'),
         // Money is ALWAYS whole cents.
         priceCents: requireWholeNumber(priceCents, 'priceCents', 0),
@@ -78,6 +99,52 @@ export function createEventService({ repository }) {
         sold: 0,
       };
       const saved = await repository.insertTier(tier);
+      return { ...saved, seatsLeft: saved.capacity - saved.sold };
+    },
+
+    async addLocation(actorId, eventId, input) {
+      const organizerId = requireActor(actorId);
+      await getOwnEvent(organizerId, eventId);
+      const { state, city, venue = '' } = requireObject(input);
+      return repository.insertLocation({ id: newId(), eventId, state: requireText(state, 'state'), city: requireText(city, 'city'), venue: String(venue).trim() });
+    },
+
+    async addLocationTier(actorId, locationId, input) {
+      const organizerId = requireActor(actorId);
+      const location = await repository.findLocation(locationId);
+      if (!location) throw new DomainError('NOT_FOUND', 'Workshop location not found');
+      await getOwnEvent(organizerId, location.eventId);
+      return this.addTier(organizerId, location.eventId, { ...requireObject(input), locationId });
+    },
+
+    async updateLocation(actorId, locationId, input) {
+      const userId = requireActor(actorId);
+      const location = await repository.findLocation(locationId);
+      if (!location) throw new DomainError('NOT_FOUND', 'Workshop location not found');
+      await getOwnEvent(userId, location.eventId);
+      const body = requireObject(input);
+      return repository.updateLocation({
+        ...location,
+        state: body.state === undefined ? location.state : requireText(body.state, 'state'),
+        city: body.city === undefined ? location.city : requireText(body.city, 'city'),
+        venue: body.venue === undefined ? location.venue : String(body.venue).trim(),
+      });
+    },
+
+    async updateTier(actorId, tierId, input) {
+      const userId = requireActor(actorId);
+      const tier = await repository.findTier(tierId);
+      if (!tier) throw new DomainError('NOT_FOUND', 'Ticket tier not found');
+      await getOwnEvent(userId, tier.eventId);
+      const body = requireObject(input);
+      const capacity = body.capacity === undefined ? tier.capacity : requireWholeNumber(body.capacity, 'capacity', 1);
+      if (capacity < tier.sold) throw new DomainError('INVALID_STATE', 'Capacity cannot be lower than tickets already booked');
+      const saved = await repository.updateTier({
+        ...tier,
+        name: body.name === undefined ? tier.name : requireText(body.name, 'name'),
+        priceCents: body.priceCents === undefined ? tier.priceCents : requireWholeNumber(body.priceCents, 'priceCents', 0),
+        capacity,
+      });
       return { ...saved, seatsLeft: saved.capacity - saved.sold };
     },
 
@@ -113,14 +180,21 @@ export function createEventService({ repository }) {
 
     async listPublishedCities() {
       const events = (await repository.listEvents()).filter((event) => event.status === 'published');
-      return [...new Set(events.map((event) => event.city.trim()).filter(Boolean))]
+      const locations = (await Promise.all(events.map((event) => repository.listLocationsForEvent(event.id)))).flat();
+      return [...new Set(locations.map((location) => location.city.trim()).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b));
+    },
+
+    async listPublishedStates() {
+      const events = (await repository.listEvents()).filter((event) => event.status === 'published');
+      const locations = (await Promise.all(events.map((event) => repository.listLocationsForEvent(event.id)))).flat();
+      return [...new Set(locations.map((location) => location.state.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     },
 
     // The organizer's own events, drafts included, for their dashboard.
     async listOwnEvents(actorId) {
       const events = await repository.listEventsByOrganizer(requireActor(actorId));
-      return Promise.all(events.map(withTiers));
+      return Promise.all(events.map((event) => withTiers(event, { includeBookings: true })));
     },
 
     async searchPublishedEvents(criteria = {}, sortBy = 'date') {
@@ -128,8 +202,9 @@ export function createEventService({ repository }) {
       const summaries = await Promise.all(
         published.map(async (event) => {
           const tiers = await repository.listTiersForEvent(event.id);
+          const locations = await locationsWithTiers(event.id);
           return {
-            ...summarizeEvent(event, tiers),
+            ...summarizeEvent(event, tiers, locations),
             tiers: tiers.map((tier) => ({ ...tier, seatsLeft: tier.capacity - tier.sold })),
           };
         }),

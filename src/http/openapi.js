@@ -29,8 +29,8 @@ const errors = {
 export const openApiDocument = {
   openapi: '3.1.0',
   info: {
-    title: 'CraftLab Build 9 API',
-    version: '9.0.0',
+    title: 'CraftLab Build 10 API',
+    version: '10.1.0',
     description:
       'Authenticated event booking API. Send bearer tokens for protected routes. Prices are whole cents.',
   },
@@ -117,6 +117,7 @@ export const openApiDocument = {
         parameters: [
           { name: 'q', in: 'query', schema: { type: 'string' } },
           { name: 'city', in: 'query', schema: { type: 'string' } },
+          { name: 'state', in: 'query', schema: { type: 'string' } },
           { name: 'from', in: 'query', schema: { type: 'string' } },
           { name: 'to', in: 'query', schema: { type: 'string' } },
           { name: 'maxPriceCents', in: 'query', schema: { type: 'integer', minimum: 0 } },
@@ -173,6 +174,49 @@ export const openApiDocument = {
         responses: { 201: { description: 'Created tier.', ...json(ref('Tier')) }, ...errors },
       },
     },
+    '/api/events/{id}/locations': {
+      post: {
+        summary: 'Add a location to a workshop',
+        parameters: [eventId], security: bearerSecurity,
+        requestBody: { required: true, ...json({ type: 'object', required: ['state', 'city'], properties: {
+          state: { type: 'string' }, city: { type: 'string' }, venue: { type: 'string' },
+        } }) },
+        responses: { 201: { description: 'Created location.', ...json(ref('Location')) }, ...errors },
+      },
+    },
+    '/api/locations/{id}/tiers': {
+      post: {
+        summary: 'Add a ticket category to a location',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        security: bearerSecurity,
+        requestBody: { required: true, ...json({ type: 'object', required: ['name', 'priceCents', 'capacity'], properties: {
+          name: { type: 'string' }, priceCents: { type: 'integer', minimum: 0 }, capacity: { type: 'integer', minimum: 1 },
+        } }) },
+        responses: { 201: { description: 'Created location ticket category.', ...json(ref('Tier')) }, ...errors },
+      },
+    },
+    '/api/locations/{id}': {
+      patch: {
+        summary: 'Update a workshop location',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        security: bearerSecurity,
+        requestBody: { required: true, ...json({ type: 'object', properties: {
+          state: { type: 'string' }, city: { type: 'string' }, venue: { type: 'string' },
+        } }) },
+        responses: { 200: { description: 'Updated location.', ...json(ref('Location')) }, ...errors },
+      },
+    },
+    '/api/ticket-tiers/{id}': {
+      patch: {
+        summary: 'Update a location ticket category and capacity',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        security: bearerSecurity,
+        requestBody: { required: true, ...json({ type: 'object', properties: {
+          name: { type: 'string' }, priceCents: { type: 'integer', minimum: 0 }, capacity: { type: 'integer', minimum: 1 },
+        } }) },
+        responses: { 200: { description: 'Updated ticket category.', ...json(ref('Tier')) }, ...errors },
+      },
+    },
     '/api/events/mine': {
       get: {
         summary: 'List the current organizer events',
@@ -213,6 +257,7 @@ export const openApiDocument = {
             type: 'object',
             required: ['tierId', 'quantity'],
             properties: {
+              locationId: { type: 'string' },
               tierId: { type: 'string' },
               quantity: { type: 'integer', minimum: 1, maximum: 10 },
             },
@@ -351,6 +396,7 @@ export const openApiDocument = {
           startsAt: { type: 'string', format: 'date-time' },
           status: { type: 'string' },
           tiers: { type: 'array', items: ref('Tier') },
+          locations: { type: 'array', items: ref('Location') },
           organizer: {
             type: 'object',
             properties: { name: { type: 'string' } },
@@ -362,6 +408,7 @@ export const openApiDocument = {
         properties: {
           id: { type: 'string' },
           eventId: { type: 'string' },
+          locationId: { type: 'string' },
           name: { type: 'string' },
           priceCents: { type: 'integer' },
           capacity: { type: 'integer' },
@@ -375,9 +422,17 @@ export const openApiDocument = {
           reference: { type: 'string' },
           eventId: { type: 'string' },
           tierId: { type: 'string' },
+          locationId: { type: 'string' },
           quantity: { type: 'integer' },
           amountCents: { type: 'integer' },
           status: { type: 'string', enum: ['pending', 'paid', 'cancelled'] },
+          location: ref('Location'),
+        },
+      },
+      Location: {
+        type: 'object', properties: {
+          id: { type: 'string' }, eventId: { type: 'string' }, state: { type: 'string' }, city: { type: 'string' },
+          venue: { type: 'string' }, tiers: { type: 'array', items: ref('Tier') },
         },
       },
     },

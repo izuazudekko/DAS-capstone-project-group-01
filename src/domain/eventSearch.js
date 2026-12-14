@@ -5,7 +5,7 @@ import { mergeSort } from './sorting.js';
 import { DomainError } from './errors.js';
 
 // A summary is what the event list shows: the event plus numbers from its tiers.
-export function summarizeEvent(event, tiers) {
+export function summarizeEvent(event, tiers, locations = []) {
   return {
     id: event.id,
     title: event.title,
@@ -17,6 +17,7 @@ export function summarizeEvent(event, tiers) {
     tierCount: tiers.length,
     minPriceCents: tiers.length ? Math.min(...tiers.map((t) => t.priceCents)) : null,
     seatsLeft: tiers.reduce((total, t) => total + (t.capacity - t.sold), 0),
+    locations,
   };
 }
 
@@ -28,9 +29,10 @@ function parseDate(value, field, { endOfDay = false } = {}) {
   return endOfDay && isDateOnly ? time + 24 * 60 * 60 * 1000 - 1 : time;
 }
 
-export function filterEvents(summaries, { q, city, from, to, maxPriceCents, onlyAvailable } = {}) {
+export function filterEvents(summaries, { q, city, state, region, from, to, maxPriceCents, onlyAvailable } = {}) {
   const text = q?.trim().toLowerCase();
   const wantedCity = city?.trim().toLowerCase();
+  const wantedState = (state ?? region)?.trim().toLowerCase();
   const fromTime = from ? parseDate(from, 'from') : undefined;
   const toTime = to ? parseDate(to, 'to', { endOfDay: true }) : undefined;
 
@@ -45,15 +47,24 @@ export function filterEvents(summaries, { q, city, from, to, maxPriceCents, only
       event.city,
       event.description,
       ...(event.tiers ?? []).map((tier) => tier.name),
+      ...(event.locations ?? []).flatMap((location) => [location.state, location.city, location.venue]),
     ].join(' ').toLowerCase();
     if (text && !searchable.includes(text)) return false;
-    if (wantedCity && event.city.toLowerCase() !== wantedCity) return false;
+    const locations = event.locations?.length ? event.locations : [{ city: event.city, state: '' }];
+    const matchedLocations = locations.filter((location) =>
+      (!wantedCity || location.city.toLowerCase() === wantedCity) &&
+      (!wantedState || location.state.toLowerCase() === wantedState));
+    if ((wantedCity || wantedState) && matchedLocations.length === 0) return false;
 
     const startsAt = new Date(event.startsAt).getTime();
     if (fromTime !== undefined && startsAt < fromTime) return false;
     if (toTime !== undefined && startsAt > toTime) return false;
 
-    if (maxPriceCents !== undefined && (event.minPriceCents === null || event.minPriceCents > maxPriceCents)) {
+    const scopedTiers = matchedLocations.length && (wantedCity || wantedState)
+      ? matchedLocations.flatMap((location) => location.tiers ?? [])
+      : event.tiers ?? [];
+    const scopedMinPrice = scopedTiers.length ? Math.min(...scopedTiers.map((tier) => tier.priceCents)) : event.minPriceCents;
+    if (maxPriceCents !== undefined && (scopedMinPrice === null || scopedMinPrice > maxPriceCents)) {
       return false;
     }
     if (onlyAvailable && event.seatsLeft <= 0) return false;

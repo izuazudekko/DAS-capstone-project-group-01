@@ -38,6 +38,7 @@ export function createCheckinService({ repository, ticketSecret, now = () => new
         admitted: true,
         reference: booking.reference,
         eventId: booking.eventId,
+        location: await repository.findLocation(booking.locationId),
         checkedAt,
       };
     },
