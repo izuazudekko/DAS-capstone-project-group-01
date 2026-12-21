@@ -19,8 +19,14 @@ const { server } = createApp({
   ...ticketConfig,
 });
 
-const expiryService = createExpiryService({ repository });
 const waitlistService = createWaitlistService({ repository });
+const expiryService = createExpiryService({ repository, onSeatsReleased: (tierId) => waitlistService.offerNext(tierId) });
+
+// Recover persisted expiries and any queue advancement interrupted by a prior
+// process before accepting traffic. All decisions use the services' clocks.
+await waitlistService.expireOffers();
+await expiryService.expireUnpaidBookings();
+await waitlistService.reconcileQueues();
 
 const expiryTimer = setInterval(() => {
   expiryService.expireUnpaidBookings().catch((error) => {
@@ -28,6 +34,9 @@ const expiryTimer = setInterval(() => {
   });
   waitlistService.expireOffers().catch((error) => {
     console.error('Waitlist expiry job failed:', error);
+  });
+  waitlistService.reconcileQueues().catch((error) => {
+    console.error('Waitlist queue reconciliation failed:', error);
   });
 }, 60 * 1000);
 server.listen(config.port, config.host, () => {

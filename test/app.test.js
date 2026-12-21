@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
-import { loadAuthConfig, loadConfig } from '../src/config.js';
+import { loadAuthConfig, loadConfig, loadTicketConfig } from '../src/config.js';
 import { createApp, readJsonBody, sendJson } from '../src/http/app.js';
 
 function rawRequest(port, method, reqPath, body = undefined) {
@@ -83,10 +83,10 @@ describe('Config & HTTP server skeleton', () => {
     });
     assert.deepEqual(loadAuthConfig({
       NODE_ENV: 'production',
-      JWT_SECRET: 'production-secret',
+      JWT_SECRET: 'production-auth-secret-with-32-bytes-minimum',
       TOKEN_TTL_SECONDS: '90',
     }), {
-      tokenSecret: 'production-secret',
+      tokenSecret: 'production-auth-secret-with-32-bytes-minimum',
       tokenTtlSeconds: 90,
     });
     assert.throws(
@@ -96,6 +96,25 @@ describe('Config & HTTP server skeleton', () => {
     for (const ttl of ['0', '-1', '1.5', 'not-a-number']) {
       assert.throws(() => loadAuthConfig({ TOKEN_TTL_SECONDS: ttl }), /TOKEN_TTL_SECONDS/);
     }
+  });
+
+  it('validates production auth and ticket secret strength and separation', () => {
+    const valid = {
+      NODE_ENV: 'production',
+      TOKEN_SECRET: 'auth-secret-that-is-at-least-32-bytes',
+      TICKET_SECRET: 'ticket-secret-that-is-at-least-32-bytes',
+    };
+    assert.equal(loadAuthConfig(valid).tokenSecret, valid.TOKEN_SECRET);
+    assert.equal(loadTicketConfig(valid).ticketSecret, valid.TICKET_SECRET);
+    for (const bad of [undefined, '', '   ', 'short-secret']) {
+      assert.throws(() => loadAuthConfig({ NODE_ENV: 'production', TOKEN_SECRET: bad }));
+      assert.throws(() => loadTicketConfig({ NODE_ENV: 'production', TICKET_SECRET: bad }));
+    }
+    assert.throws(() => loadTicketConfig({ ...valid, TICKET_SECRET: valid.TOKEN_SECRET }), /different/);
+    assert.throws(() => loadAuthConfig({ NODE_ENV: 'production', TOKEN_SECRET: '', JWT_SECRET: valid.TOKEN_SECRET }), /non-empty/);
+    assert.throws(() => loadTicketConfig({ NODE_ENV: 'production', TICKET_SECRET: '', TICKET_TOKEN_SECRET: valid.TICKET_SECRET }), /non-empty/);
+    assert.equal(loadAuthConfig({}).tokenSecret, undefined);
+    assert.equal(loadTicketConfig({}).ticketSecret, undefined);
   });
 
   it('responds 200 {"status":"ok"} on GET /health', async () => {

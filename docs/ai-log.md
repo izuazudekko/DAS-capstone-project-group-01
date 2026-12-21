@@ -1,6 +1,70 @@
 # AI Collaboration Log
 
-Record every significant prompt used during each Build, what was generated, what you verified or found wrong, and what you changed.
+This file preserves milestone-era notes. Some entries below are historical
+implementation claims, not descriptions of the current application. Current
+behavior is documented in the README, API examples, architecture document,
+source and tests. Text explicitly marked **Not recorded** was not recoverable
+from repository evidence or available conversation records and is left
+unfilled rather than reconstructed.
+
+The Stage 1–3 entries below describe correction work in the existing Build 10
+project; they do not represent a new build number. The historical test result
+of **136 passed, 0 failed** is recorded from a prior verification report. It
+is not a guarantee about the current working tree.
+
+## Stage 1 — Refund policy and booking expiry (Build 10 correction)
+
+- **AI-assisted task recorded:** Implement the approved pure time-tiered
+  refund policy, integrate it with paid booking cancellation, retain refund
+  claim/reconciliation protections, centralize the 15-minute booking expiry
+  rule, and add focused policy/integration tests.
+- **Repository evidence:** `src/domain/refund.js`,
+  `src/domain/bookingExpiry.js`, booking-service integration, and
+  `test/refund.test.js` / `test/refundIntegration.test.js` are present.
+- **Verified policy:** 100% at 7 days or more; 75% from 3 to under 7 days;
+  50% from 1 to under 3 days; 0% under 24 hours or at/after event start.
+- **Recorded test evidence:** The project history reports a later complete
+  suite result of 136 passed and 0 failed. A distinct Stage 1-only count is
+  **Not recorded** here.
+- **Human review/approval:** The conversation records user approval of the
+  refund tiers and requests to preserve refund claims, reconciliation, expiry,
+  and existing tests. Other independent review details are **Not recorded**.
+- **AI tool/model and exact prompt transcript:** **Not recorded**.
+
+## Stage 2 — Waitlist reservation lifecycle (Build 10 correction)
+
+- **AI-assisted task recorded:** Add full-quantity temporary offers, 15-minute
+  offer and payment windows, FIFO ordering, durable acceptance linkage,
+  idempotent recovery, expiry/cancellation release, inventory accounting,
+  startup cleanup and queue reconciliation across SQLite and memory adapters.
+- **Repository evidence:** Waitlist service/repository implementations, the
+  additive booking-reference migration, startup recovery in `src/server.js`,
+  and `test/waitlistLifecycle.test.js` are present. Accepted bookings use the
+  existing payment and ticket flow.
+- **Recorded test evidence:** The historical complete-suite result available
+  in this project record is 136 passed and 0 failed; separate Stage 2 counts
+  are **Not recorded** in this entry.
+- **Human review/approval:** The conversation records approval of the
+  lifecycle rules and a request for independent read-only review. A complete
+  test-by-test sign-off record is **Not recorded**.
+- **AI tool/model and exact prompt transcript:** **Not recorded**.
+
+## Stage 3 — Security corrections (Build 10 correction)
+
+- **AI-assisted task recorded:** Replace unsafe organizer tier-name HTML
+  interpolation with safe DOM text construction; strengthen production auth
+  and ticket secret validation; add endpoint rate limits while retaining
+  trusted-proxy handling and existing business flows.
+- **Repository evidence:** `public/js/organizer.js`, `src/config.js`,
+  `src/http/app.js`, `src/lib/rateLimit.js`, and
+  `test/securityStage3.test.js` contain the relevant implementation/tests.
+- **Recorded test evidence:** A prior verification report gives 136 passed and
+  0 failed for the complete suite. This is historical and does not assert the
+  current tree passes.
+- **Human review/approval:** The conversation records the security audit and
+  implementation request. Further independent review details are **Not
+  recorded**.
+- **AI tool/model and exact prompt transcript:** **Not recorded**.
 
 ---
 
@@ -19,9 +83,11 @@ Record every significant prompt used during each Build, what was generated, what
   - `scripts/demo.js` and `scripts/benchmark-lookup.js`
   - `README.md`, `docs/build-1.md`, `docs/milestones.md`, `docs/user-stories.md`
 - **What was wrong / what I checked**:
-  *(Fill in after reviewing each file, running `npm run demo` and `npm run benchmark`, testing edge cases such as decimal kobo or double cancellation, and verifying your local Node version.)*
+  **Not recorded.** The former fill-in prompt was unfinished; no result is
+  claimed here.
 - **What I changed**:
-  *(Document any edits, refactors, or fixes you made before opening the `build-1` pull request.)*
+  **Not recorded.** The former fill-in prompt was unfinished; no change list
+  is reconstructed here.
 
 ---
 
@@ -38,9 +104,11 @@ Record every significant prompt used during each Build, what was generated, what
   - Updated `scripts/demo.js` (Naira formatting) and `scripts/demo-search.js`
   - Updated `docs/user-stories.md`, `docs/build-2.md`, `README.md`, and `test/*.test.js`
 - **What was wrong / what I checked**:
-  *(Fill in after running `npm test`, `npm run demo`, `npm run demo:search`, and `npm run benchmark` in VS Code and reviewing every test case.)*
+  **Not recorded.** The former fill-in prompt was unfinished; no verification
+  is claimed here.
 - **What I changed**:
-  *(Document any edits or refinements you made before opening the `build-2` pull request.)*
+  **Not recorded.** The former fill-in prompt was unfinished; no change list
+  is reconstructed here.
 
 ## Build 4 — Working REST API
 
@@ -175,7 +243,9 @@ Record every significant prompt used during each Build, what was generated, what
 
 - **What I was unsure about**:
   - Time-based refund rules still need confirmation.
-  - Waitlist functionality is not yet connected to the SQLite API.
+  - **Historical Build 8 snapshot:** waitlist functionality was not yet
+    connected to the SQLite API at that point. This was later changed; see the
+    Stage 2 correction record above and current architecture documentation.
 
 ---
 

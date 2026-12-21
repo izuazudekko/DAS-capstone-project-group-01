@@ -11,6 +11,26 @@ if (user) {
   const loading = document.querySelector('#loading');
   const error = document.querySelector('#error');
 
+  function makeTierForm(buttonText, buttonClass) {
+    const form = document.createElement('form');
+    for (const [labelText, name, type, min] of [
+      ['Category name ', 'name', 'text', undefined],
+      ['Price in cents (₦25.00 = 2500) ', 'priceCents', 'number', 0],
+      ['Capacity ', 'capacity', 'number', 1],
+    ]) {
+      const label = document.createElement('label');
+      label.append(document.createTextNode(labelText));
+      const input = document.createElement('input');
+      input.name = name; input.type = type; input.required = true;
+      if (min !== undefined) input.min = String(min);
+      label.append(input); form.append(label);
+    }
+    const button = document.createElement('button');
+    button.className = buttonClass; button.type = 'submit'; button.textContent = buttonText;
+    form.append(button);
+    return form;
+  }
+
   async function run(action) {
     loading.hidden = false;
     error.textContent = '';
@@ -48,8 +68,7 @@ if (user) {
           const inventory = document.createElement('p');
           inventory.textContent = `${tier.name}: ₦${(tier.priceCents / 100).toFixed(2)} · ${tier.sold} booked · ${tier.seatsLeft} seats remaining`;
           section.append(inventory);
-          const editTier = document.createElement('form');
-          editTier.innerHTML = `<label>Category name <input name="name" required></label><label>Price in cents (₦25.00 = 2500) <input name="priceCents" type="number" min="0" required></label><label>Capacity <input name="capacity" type="number" min="1" required></label><button class="button secondary" type="submit">Update ${tier.name}</button>`;
+          const editTier = makeTierForm(`Update ${tier.name}`, 'button secondary');
           editTier.elements.name.value = tier.name;
           editTier.elements.priceCents.value = tier.priceCents;
           editTier.elements.capacity.value = tier.capacity;

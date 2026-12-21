@@ -1,11 +1,12 @@
 import { DomainError } from '../domain/errors.js';
-import { newId } from '../domain/ids.js';
+import { newId, newReference } from '../domain/ids.js';
 import { requireActor } from './eventService.js';
 
 export function createWaitlistService({
   repository,
   offerTtlMs = 15 * 60 * 1000,
   now = () => new Date(),
+  onSeatsReleased = async () => {},
 }) {
   return {
     async join(actorId, tierId, quantity = 1) {
@@ -50,13 +51,16 @@ export function createWaitlistService({
       if (!(await repository.cancelWaitlistEntry(entryId, userId))) {
         throw new DomainError('NOT_FOUND', 'Waitlist entry not found');
       }
-      return repository.findWaitlistEntry(entryId);
+      const entry = await repository.findWaitlistEntry(entryId);
+      if (entry?.tierId) await this.offerNext(entry.tierId);
+      return entry;
     },
 
     async offerNext(tierId) {
       const tier = await repository.findTier(tierId);
       if (!tier) throw new DomainError('NOT_FOUND', 'Ticket tier not found');
       const queue = await repository.listWaitlistForTier(tierId);
+      if (queue.some((entry) => entry.status === 'offered')) return null;
       const next = queue.find((entry) => entry.status === 'waiting');
       if (!next) return null;
       const offeredAt = now();
@@ -69,14 +73,30 @@ export function createWaitlistService({
 
     async accept(actorId, entryId) {
       const userId = requireActor(actorId);
-      if (!(await repository.acceptWaitlistEntry(entryId, userId))) {
+      const entry = await repository.findWaitlistEntry(entryId);
+      if (!entry || entry.userId !== userId) throw new DomainError('INVALID_STATE', 'This waitlist offer is unavailable');
+      const tier = await repository.findTier(entry.tierId);
+      const booking = { id: newId(), reference: newReference(), locationId: tier?.locationId, amountCents: (tier?.priceCents ?? 0) * entry.quantity };
+      const result = await repository.acceptWaitlistEntry(entryId, userId, now().toISOString(), booking);
+      if (result.status === 'expired') {
+        await this.offerNext(result.tierId);
         throw new DomainError('INVALID_STATE', 'This waitlist offer is unavailable');
       }
-      return repository.findWaitlistEntry(entryId);
+      if (result.status !== 'accepted') throw new DomainError('INVALID_STATE', 'This waitlist offer is unavailable');
+      return result.booking;
     },
 
     async expireOffers() {
-      return repository.expireWaitlistEntries(now().toISOString());
+      const tiers = await repository.expireWaitlistEntries(now().toISOString());
+      for (const tierId of new Set(tiers)) await this.offerNext(tierId);
+      return tiers.length;
+    },
+
+    async reconcileQueues() {
+      const tierIds = await repository.listReconciliationTierIds();
+      let offers = 0;
+      for (const tierId of tierIds) if (await this.offerNext(tierId)) offers += 1;
+      return offers;
     },
   };
 }

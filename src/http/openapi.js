@@ -68,7 +68,7 @@ export const openApiDocument = {
             },
           }),
         },
-        responses: { 201: { description: 'Created account and signed token.', ...json({ type: 'object' }) }, ...errors },
+        responses: { 201: { description: 'Created attendee account and signed token.', ...json(ref('AuthResult')) }, ...errors },
       },
     },
     '/api/auth/login': {
@@ -82,7 +82,7 @@ export const openApiDocument = {
             properties: { email: { type: 'string' }, password: { type: 'string' } },
           }),
         },
-        responses: { 200: { description: 'Signed token.', ...json({ type: 'object' }) }, ...errors },
+        responses: { 200: { description: 'Signed token and public user record.', ...json(ref('AuthResult')) }, ...errors },
       },
     },
     '/api/auth/me': {
@@ -118,6 +118,7 @@ export const openApiDocument = {
           { name: 'q', in: 'query', schema: { type: 'string' } },
           { name: 'city', in: 'query', schema: { type: 'string' } },
           { name: 'state', in: 'query', schema: { type: 'string' } },
+          { name: 'region', in: 'query', schema: { type: 'string', description: 'Alias for state.' } },
           { name: 'from', in: 'query', schema: { type: 'string' } },
           { name: 'to', in: 'query', schema: { type: 'string' } },
           { name: 'maxPriceCents', in: 'query', schema: { type: 'integer', minimum: 0 } },
@@ -273,6 +274,7 @@ export const openApiDocument = {
     '/api/bookings': {
       post: {
         summary: 'Book tickets',
+        description: 'Creates a pending booking. Its payment window is 15 minutes from creation; expiry releases its seats exactly once.',
         security: bearerSecurity,
         requestBody: {
           required: true,
@@ -308,6 +310,7 @@ export const openApiDocument = {
     '/api/bookings/{reference}/pay': {
       post: {
         summary: 'Pay for a booking',
+        description: 'Uses the demo payment flow when DEMO_PAYMENTS_ENABLED is true. A declined attempt leaves the booking pending and retryable until its 15-minute payment expiry. A successful payment returns the paid booking and signed ticket code.',
         parameters: [bookingReference],
         security: bearerSecurity,
         requestBody: {
@@ -322,12 +325,14 @@ export const openApiDocument = {
           200: { description: 'Paid booking.', ...json(ref('Booking')) },
           402: { description: 'Mock payment declined; booking remains pending.', ...json(ref('Error')) },
           ...errors,
+          409: { description: 'Demo payment is disabled or booking is no longer payable.', ...json(ref('Error')) },
         },
       },
     },
     '/api/bookings/{reference}/cancel': {
       post: {
-        summary: 'Cancel an unpaid booking',
+        summary: 'Cancel an owned pending or paid booking',
+        description: 'Cancelling a pending booking releases its seats. Cancelling a paid booking applies the time-based refund policy (100% at least 7 days before event start; 75% from 3 to under 7 days; 50% from 1 to under 3 days; 0% under 24 hours or at/after start). Zero-refund cancellation skips the gateway. Inventory is released once and waitlist advancement is attempted.',
         parameters: [bookingReference],
         security: bearerSecurity,
         responses: { 200: { description: 'Cancelled booking.', ...json(ref('Booking')) }, ...errors },
@@ -336,9 +341,10 @@ export const openApiDocument = {
     '/api/ticket-tiers/{id}/waitlist': {
       post: {
         summary: 'Join a sold-out tier waitlist',
+        description: 'Adds the attendee to the tier queue. Offers are made FIFO by created_at then id, reserve the full requested quantity for 15 minutes, and do not skip a queue head whose full quantity does not fit.',
         parameters: [ { name: 'id', in: 'path', required: true, schema: { type: 'string' } } ],
         security: bearerSecurity,
-        requestBody: { required: true, ...json({
+        requestBody: { ...json({
           type: 'object',
           properties: { quantity: { type: 'integer', minimum: 1 } },
         }) },
@@ -355,6 +361,7 @@ export const openApiDocument = {
     '/api/waitlist/{id}/cancel': {
       post: {
         summary: 'Cancel a waitlist entry',
+        description: 'Cancels the attendee-owned entry. If it has an active offer, its temporary seat reservation is released once and the queue is advanced.',
         parameters: [ { name: 'id', in: 'path', required: true, schema: { type: 'string' } } ],
         security: bearerSecurity,
         responses: { 200: { description: 'Cancelled waitlist entry.', ...json({ type: 'object' }) }, ...errors },
@@ -363,9 +370,10 @@ export const openApiDocument = {
     '/api/waitlist/{id}/accept': {
       post: {
         summary: 'Accept a waitlist seat offer',
+        description: 'Atomically converts the offered seat reservation into a pending booking without incrementing inventory again. Acceptance starts a fresh 15-minute payment window. Repeated acceptance returns the same booking linked by booking_reference; an expired offer is rejected and its reservation is released once.',
         parameters: [ { name: 'id', in: 'path', required: true, schema: { type: 'string' } } ],
         security: bearerSecurity,
-        responses: { 200: { description: 'Accepted waitlist entry.', ...json({ type: 'object' }) }, ...errors },
+        responses: { 200: { description: 'The pending booking created from the offer, or the same linked pending booking on repeated acceptance.', ...json(ref('Booking')) }, ...errors },
       },
     },
     '/api/checkin': {
@@ -399,6 +407,10 @@ export const openApiDocument = {
     },
     schemas: {
       Error: error,
+      AuthResult: {
+        type: 'object',
+        properties: { token: { type: 'string' }, user: ref('User') },
+      },
       User: {
         type: 'object',
         properties: {
@@ -448,7 +460,11 @@ export const openApiDocument = {
           locationId: { type: 'string' },
           quantity: { type: 'integer' },
           amountCents: { type: 'integer' },
-          status: { type: 'string', enum: ['pending', 'paid', 'cancelled'] },
+          status: { type: 'string', enum: ['pending', 'paid', 'cancelled', 'refunded', 'checked_in'] },
+          paymentStatus: { type: 'string' },
+          createdAt: { type: 'string', format: 'date-time' },
+          paidAt: { type: 'string', format: 'date-time' },
+          ticketCode: { type: 'string', description: 'Returned for paid bookings.' },
           location: ref('Location'),
         },
       },

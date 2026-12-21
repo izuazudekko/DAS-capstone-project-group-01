@@ -29,14 +29,9 @@ export function loadConfig(env = process.env) {
 }
 
 export function loadAuthConfig(env = process.env) {
-  const tokenSecret = [
-    env.TOKEN_SECRET,
-    env.JWT_SECRET,
-    env.SESSION_SECRET,
-  ].find((value) => typeof value === 'string' && value.trim() !== '');
-  if (env.NODE_ENV === 'production' && !tokenSecret) {
-    throw new Error('TOKEN_SECRET must be set in production.');
-  }
+  const tokenSecret = [env.TOKEN_SECRET, env.JWT_SECRET, env.SESSION_SECRET]
+    .find((value) => value !== undefined);
+  validateProductionSecret(tokenSecret, 'TOKEN_SECRET', env.NODE_ENV);
 
   const rawTtl = env.TOKEN_TTL_SECONDS;
   const tokenTtlSeconds =
@@ -49,19 +44,22 @@ export function loadAuthConfig(env = process.env) {
 }
 
 export function loadTicketConfig(env = process.env) {
-  const ticketSecret =
-    env.TICKET_SECRET ??
-    env.TICKET_TOKEN_SECRET;
-  if (env.NODE_ENV === 'production' && !ticketSecret) {
-    throw new Error('TICKET_SECRET must be set in production.');
-  }
-  const loginSecret = [
-    env.TOKEN_SECRET,
-    env.JWT_SECRET,
-    env.SESSION_SECRET,
-  ].find((value) => typeof value === 'string' && value.trim() !== '');
-  if (env.NODE_ENV === 'production' && loginSecret && ticketSecret === loginSecret) {
+  const ticketSecret = env.TICKET_SECRET !== undefined ? env.TICKET_SECRET : env.TICKET_TOKEN_SECRET;
+  validateProductionSecret(ticketSecret, 'TICKET_SECRET', env.NODE_ENV);
+  const loginSecret = [env.TOKEN_SECRET, env.JWT_SECRET, env.SESSION_SECRET]
+    .find((value) => value !== undefined);
+  if (env.NODE_ENV === 'production' && ticketSecret === loginSecret) {
     throw new Error('TICKET_SECRET must be different from TOKEN_SECRET.');
   }
   return { ticketSecret };
+}
+
+function validateProductionSecret(secret, name, nodeEnv) {
+  if (nodeEnv !== 'production') return;
+  if (typeof secret !== 'string' || secret.trim() === '') {
+    throw new Error(`${name} must be set to a non-empty value in production.`);
+  }
+  if (Buffer.byteLength(secret, 'utf8') < 32) {
+    throw new Error(`${name} must be at least 32 bytes in production.`);
+  }
 }

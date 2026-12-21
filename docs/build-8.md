@@ -1,5 +1,12 @@
 # Build 8 – Booking Expiry, Refunds, and Waitlists
 
+> **Historical milestone record.** The statements below describe the state
+> claimed at the Build 8 milestone, not current Build 10 behavior. At that
+> historical point refund tiers still required confirmation and the waitlist
+> was not connected to SQLite API flows. Current rules and lifecycle are
+> documented in [the API examples](api-examples.md) and
+> [architecture](architecture.md).
+
 ## Overview
 Build 8 improves the CraftLab booking system by adding unpaid booking expiry, refund handling, waitlist offer expiry, and scheduled jobs.
 

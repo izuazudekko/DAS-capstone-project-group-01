@@ -15,6 +15,7 @@ export function createMemoryRepository() {
   const locations = new Map(); // locationId -> location
   const bookings = new Map(); // reference -> booking  (O(1) lookup by reference)
   const staffAssignments = new Map(); // eventId -> Set<staffUserId>
+  const waitlistEntries = new Map();
 
   return {
     async insertUser(user) {
@@ -192,6 +193,15 @@ export function createMemoryRepository() {
       Object.assign(booking, { status: 'cancelled', cancelledAt });
       return copy(booking);
     },
+    async cancelPaidBooking(reference, userId, cancelledAt) {
+      const booking = bookings.get(reference);
+      if (!booking || booking.userId !== userId || booking.status !== 'paid' || booking.paymentState !== 'idle') return undefined;
+      const tier = tiers.get(booking.tierId);
+      if (!tier || tier.sold < booking.quantity) throw new Error('Could not release seats for cancelled booking.');
+      tier.sold -= booking.quantity;
+      Object.assign(booking, { status: 'cancelled', cancelledAt });
+      return copy(booking);
+    },
     async claimRefund(reference, userId) {
       const booking = bookings.get(reference);
       if (!booking || booking.userId !== userId || booking.status !== 'paid' || booking.paymentState !== 'idle') return false;
@@ -212,6 +222,54 @@ export function createMemoryRepository() {
       tier.sold -= booking.quantity;
       Object.assign(booking, { status: 'refunded', refundId, refundedAt, paymentState: 'idle' });
       return copy(booking);
+    },
+
+    async insertWaitlistEntry(entry) { waitlistEntries.set(entry.id, copy(entry)); return copy(entry); },
+    async findWaitlistEntry(id) { return copy(waitlistEntries.get(id)); },
+    async listWaitlistForUser(userId) { return [...waitlistEntries.values()].filter((entry) => entry.userId === userId).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).map(copy); },
+    async listWaitlistForTier(tierId) { return [...waitlistEntries.values()].filter((entry) => entry.tierId === tierId && ['waiting', 'offered'].includes(entry.status)).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).map(copy); },
+    async offerWaitlistEntry(id, offeredAt, expiresAt) {
+      const entry = waitlistEntries.get(id); const tier = entry && tiers.get(entry.tierId);
+      if (!entry || entry.status !== 'waiting' || !tier || tier.sold + entry.quantity > tier.capacity) return false;
+      tier.sold += entry.quantity; Object.assign(entry, { status: 'offered', offeredAt, expiresAt }); return true;
+    },
+    async acceptWaitlistEntry(id, userId, nowIso, booking) {
+      const entry = waitlistEntries.get(id);
+      if (!entry || entry.userId !== userId) return { status: 'unavailable' };
+      if (entry.status === 'accepted' && entry.bookingReference) {
+        const existing = bookings.get(entry.bookingReference);
+        return existing ? { status: 'accepted', booking: copy(existing), recovered: true } : { status: 'unavailable' };
+      }
+      if (entry.status !== 'offered') return { status: 'unavailable' };
+      if (entry.expiresAt && entry.expiresAt <= nowIso) {
+        const tier = tiers.get(entry.tierId);
+        if (!tier || tier.sold < entry.quantity) throw new Error('Could not release seats for expired waitlist offer.');
+        tier.sold -= entry.quantity; entry.status = 'expired'; return { status: 'expired', tierId: entry.tierId };
+      }
+      if (bookings.has(booking.reference) || [...waitlistEntries.values()].some((other) => other.bookingReference === booking.reference)) throw new Error('Duplicate booking reference.');
+      const saved = { ...copy(booking), userId, eventId: entry.eventId, tierId: entry.tierId, quantity: entry.quantity, status: 'pending', paymentState: 'idle', createdAt: nowIso };
+      bookings.set(saved.reference, saved); Object.assign(entry, { status: 'accepted', bookingReference: saved.reference });
+      return { status: 'accepted', booking: copy(saved), recovered: false };
+    },
+    async cancelWaitlistEntry(id, userId) {
+      const entry = waitlistEntries.get(id);
+      if (!entry || entry.userId !== userId || !['waiting', 'offered'].includes(entry.status)) return false;
+      if (entry.status === 'offered') { const tier = tiers.get(entry.tierId); if (!tier || tier.sold < entry.quantity) throw new Error('Could not release seats for cancelled waitlist offer.'); tier.sold -= entry.quantity; }
+      entry.status = 'cancelled'; return true;
+    },
+    async expireWaitlistEntries(nowIso) {
+      const tiersChanged = [];
+      for (const entry of waitlistEntries.values()) if (entry.status === 'offered' && entry.expiresAt <= nowIso) {
+        const tier = tiers.get(entry.tierId); if (!tier || tier.sold < entry.quantity) throw new Error('Could not release seats for expired waitlist offer.');
+        tier.sold -= entry.quantity; entry.status = 'expired'; tiersChanged.push(entry.tierId);
+      }
+      return tiersChanged;
+    },
+    async listReconciliationTierIds() {
+      return [...tiers.values()].filter((tier) => tier.sold < tier.capacity &&
+        [...waitlistEntries.values()].some((entry) => entry.tierId === tier.id && entry.status === 'waiting') &&
+        ![...waitlistEntries.values()].some((entry) => entry.tierId === tier.id && entry.status === 'offered'))
+        .map((tier) => tier.id).sort();
     },
 
     close() {},

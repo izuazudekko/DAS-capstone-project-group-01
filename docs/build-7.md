@@ -1,5 +1,10 @@
 # Build 7: Login, Roles, and a Connected App
 
+> **Historical milestone record.** This page describes the Build 7 design and
+> verification snapshot. Current Build 10 behavior is in the root README and
+> current API/architecture docs. In particular, today’s public signup only
+> creates attendees; organizer and staff accounts require trusted provisioning.
+
 Build 7 starts from the finished Build 6 frontend and adds real authentication,
 role checks, private booking ownership, and API-backed browser pages.
 
@@ -21,6 +26,10 @@ after one hour by default and can be overridden with a positive whole-number
 `TOKEN_TTL_SECONDS`. Startup fails in production if no signing secret is set.
 
 ### Signup
+
+The historical Build 7 signup implementation and discussion below should not
+be read as permission to self-select a privileged role. Current public signup
+rejects any role other than `attendee`.
 
 `POST /api/auth/signup`
 

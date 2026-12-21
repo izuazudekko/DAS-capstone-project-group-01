@@ -64,6 +64,11 @@ export function openDatabase(dbPath = process.env.DB_PATH ?? DEFAULT_DB_PATH) {
         database.exec(`ALTER TABLE bookings ADD COLUMN ${columnName} ${columnType}`);
       }
     }
+    const waitlistColumns = database.prepare('PRAGMA table_info(waitlist_entries)').all();
+    if (!waitlistColumns.some((column) => column.name === 'booking_reference')) {
+      database.exec('ALTER TABLE waitlist_entries ADD COLUMN booking_reference TEXT');
+    }
+    database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_waitlist_entries_booking_reference ON waitlist_entries(booking_reference)');
     database.exec('COMMIT');
     return database;
   } catch (error) {

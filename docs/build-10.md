@@ -1,5 +1,12 @@
 # Build 10: Workshop discovery and browsing
 
+> **Build 10 milestone and amendment history.** The sections below preserve
+> the changes and verification statements recorded for that milestone. Later
+> Stage 1–3 corrections remain within Build 10; this document is not a
+> complete current operations guide. See the root README, API examples,
+> architecture and security checklist for current behavior and deployment
+> status. Historical test counts below are not claims about the current tree.
+
 ## Build 10 amendment: multi-location workshops
 
 ### Demonstration workshop data and Lagos location correction

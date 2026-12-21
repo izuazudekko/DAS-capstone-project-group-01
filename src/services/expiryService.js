@@ -1,8 +1,8 @@
 // Build 8: expire unpaid bookings and return their seats.
 
-const UNPAID_BOOKING_EXPIRY_MS = 15 * 60 * 1000; // 15 minutes
+import { unpaidBookingExpiresAt } from '../domain/bookingExpiry.js';
 
-export function createExpiryService({ repository, now = () => new Date() }) {
+export function createExpiryService({ repository, now = () => new Date(), onSeatsReleased = async () => {} }) {
   return {
     async expireUnpaidBookings() {
       const currentTime = now();
@@ -11,11 +11,8 @@ export function createExpiryService({ repository, now = () => new Date() }) {
       const expiredBookings = [];
 
       for (const booking of pendingBookings) {
-        const createdTime = new Date(booking.createdAt).getTime();
-
-        if (!Number.isFinite(createdTime)) continue;
-
-        const expiryTime = createdTime + UNPAID_BOOKING_EXPIRY_MS;
+        const expiryTime = unpaidBookingExpiresAt(booking.createdAt);
+        if (!Number.isFinite(expiryTime)) continue;
 
         if (currentTimeMs < expiryTime) continue;
 
@@ -26,6 +23,7 @@ export function createExpiryService({ repository, now = () => new Date() }) {
 
         if (expired) {
           expiredBookings.push(expired);
+          await onSeatsReleased(booking.tierId);
         }
       }
 

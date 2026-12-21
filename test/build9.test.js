@@ -227,6 +227,10 @@ describe('Build 9 signed tickets and check-in', () => {
     );
     assert.equal(joined.status, 'waiting');
 
+    // Model a seat becoming available after the customer joined. Offers now
+    // reserve their full requested quantity when issued.
+    await app.repository.releaseSeats('build9-soldout-tier', 1);
+
     const offered = await app.waitlistService.offerNext('build9-soldout-tier');
     assert.equal(offered.status, 'offered');
     assert.equal(typeof offered.expiresAt, 'string');

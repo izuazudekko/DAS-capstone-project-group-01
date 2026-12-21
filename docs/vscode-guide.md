@@ -1,5 +1,10 @@
 # Running Build 1 in VS Code
 
+> **Archived Build 1 walkthrough.** The hard-coded path and exercises below
+> belong to the original Build 1 environment and may not match this checkout.
+> For the current Build 10 setup and supported Node.js version, follow the
+> root README instead.
+
 This guide walks you through opening, running, debugging, and completing Build 1 inside **Visual Studio Code**.
 
 ---

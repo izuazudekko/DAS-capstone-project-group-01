@@ -12,13 +12,15 @@ import { newId, newReference } from '../domain/ids.js';
 import { requireQuantity, requireText, soldOutError } from '../domain/validation.js';
 import { requireActor } from './eventService.js';
 import { signTicketToken } from '../lib/ticketToken.js';
+import { calculateRefund } from '../domain/refund.js';
+import { unpaidBookingExpiresAt } from '../domain/bookingExpiry.js';
 
 function toPublicBooking(booking) {
   const { id, userId, chargeId, paymentState, ...visible } = booking;
   return { ...visible, paymentStatus: booking.status === 'paid' || booking.status === 'checked_in' ? 'paid' : booking.status === 'refunded' ? 'refunded' : booking.status === 'pending' ? 'unpaid' : booking.status };
 }
 
-export function createBookingService({ repository, paymentGateway, ticketSecret, now = () => new Date() }) {
+export function createBookingService({ repository, paymentGateway, ticketSecret, now = () => new Date(), onSeatsReleased = async () => {} }) {
   function withTicket(booking) {
     const publicBooking = toPublicBooking(booking);
     if (booking.status === 'paid' || booking.status === 'checked_in') {
@@ -123,9 +125,10 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
       const userId = requireActor(actorId);
       let booking = await getOwnBooking(userId, reference);
       assertTransition(booking.status, 'paid');
-      const expiryAt = new Date(booking.createdAt).getTime() + 15 * 60 * 1000;
+      const expiryAt = unpaidBookingExpiresAt(booking.createdAt);
       if (!Number.isFinite(expiryAt) || now().getTime() >= expiryAt) {
-        await repository.expirePendingBooking(booking, now().toISOString());
+        const expired = await repository.expirePendingBooking(booking, now().toISOString());
+        if (expired) await onSeatsReleased(booking.tierId);
         throw new DomainError('INVALID_STATE', 'This reservation has expired and cannot be paid.');
       }
       const paymentToken = requireText(input?.paymentToken, 'paymentToken');
@@ -169,7 +172,7 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
           userId,
           now().toISOString(),
         );
-        if (cancelled) return toPublicBooking(cancelled);
+        if (cancelled) { await onSeatsReleased(booking.tierId); return toPublicBooking(cancelled); }
         booking = await getOwnBooking(userId, reference);
         if (booking.status === 'pending' && booking.paymentState === 'processing') {
           throw new DomainError('INVALID_STATE', 'This booking cannot be cancelled while payment is being processed.');
@@ -179,6 +182,14 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
       }
 
       if (booking.status === 'paid') {
+        const event = await repository.findEvent(booking.eventId);
+        const refundAmountCents = calculateRefund(booking.amountCents, event?.startsAt, now());
+        if (refundAmountCents === 0) {
+          assertTransition(booking.status, 'cancelled');
+          const cancelled = await repository.cancelPaidBooking(booking.reference, userId, now().toISOString());
+          if (cancelled) { await onSeatsReleased(booking.tierId); return toPublicBooking(cancelled); }
+          throw new DomainError('INVALID_STATE', 'This booking is no longer available for cancellation.');
+        }
         assertTransition(booking.status, 'refunded');
         if (!(await repository.claimRefund(booking.reference, userId))) {
           throw new DomainError('INVALID_STATE', 'A refund is already being processed for this booking.');
@@ -187,7 +198,7 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
         try {
           refund = await paymentGateway.refund({
             chargeId: booking.chargeId,
-            amountCents: booking.amountCents,
+            amountCents: refundAmountCents,
             idempotencyKey: booking.reference,
           });
         } catch (error) {
@@ -205,6 +216,7 @@ export function createBookingService({ repository, paymentGateway, ticketSecret,
           now().toISOString(),
         );
         if (!refunded) throw new DomainError('INVALID_STATE', 'Refund completed but booking state needs reconciliation.');
+        await onSeatsReleased(booking.tierId);
         return toPublicBooking(refunded);
       }
       throw new DomainError('INVALID_STATE', 'This booking cannot be cancelled.');

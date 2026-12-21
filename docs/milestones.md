@@ -1,4 +1,9 @@
-# Nine Build Milestones
+# Historical Build Milestones
+
+This table records the original learning milestones, not the current delivery
+status. Builds 1–10 exist in the repository; Build 10 remains current. Stage
+1–3 are corrections to Build 10, not additional builds. Current implementation
+and deployment status are in the README and security checklist.
 
 Each build follows four steps: **Gap lesson → Prompt and build → Review → Ship** on a `build-N` branch merged via pull request into `main`.
 
@@ -15,7 +20,7 @@ Each build follows four steps: **Gap lesson → Prompt and build → Review → 
 | 9 | QR check-in, CI & security | Signed QR passes, staff door check-in, forged/duplicate scan rejection, security headers, rate limits, CI | Signing vs encrypting, GitHub Actions, security headers, secrets |
 
 
-## Progress
+## Historical progress snapshot
 
 | Build | Status | Guide |
 | :--- | :--- | :--- |
@@ -26,5 +31,6 @@ Each build follows four steps: **Gap lesson → Prompt and build → Review → 
 | 5 | Complete | [build-5.md](build-5.md) |
 | 6 | Complete | [build-6.md](build-6.md) |
 | 7 | Complete | [build-7.md](build-7.md) |
-| 8 | Not started | |
-| 9 | Not started | |
+| 8 | Complete (historical) | [build-8.md](build-8.md) |
+| 9 | Complete (historical) | [build-9.md](build-9.md) |
+| 10 | Current project structure; amendments recorded | [build-10.md](build-10.md) |

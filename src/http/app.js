@@ -16,6 +16,8 @@ import { createCheckinService } from '../services/checkinService.js';
 import { applySecurityHeaders } from './securityHeaders.js';
 import { createRateLimiter } from '../lib/rateLimit.js';
 import { createWaitlistService } from '../services/waitlistService.js';
+import { requireUser } from './guards.js';
+import { isIP } from 'node:net';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
 const MAX_JSON_BYTES = 1_048_576; // 1 MiB
@@ -30,8 +32,13 @@ function trustedProxySet(value) {
   return new Set(addresses.map(normalizeProxyAddress).filter(Boolean));
 }
 
-export function clientIpForRequest(request, trustedProxyIps = []) {
+export function clientIpForRequest(request, trustedProxyIps = [], { trustRailwayProxy = false } = {}) {
   const socketIp = normalizeProxyAddress(request.socket?.remoteAddress) || 'unknown';
+  if (trustRailwayProxy) {
+    const railwayIp = request.headers?.['x-real-ip'];
+    if (typeof railwayIp === 'string' && railwayIp.trim() === railwayIp && isIP(railwayIp)) return normalizeProxyAddress(railwayIp);
+    return socketIp;
+  }
   const trusted = trustedProxySet(trustedProxyIps);
   if (!trusted.has(socketIp) || typeof request.headers?.['x-forwarded-for'] !== 'string') {
     return socketIp;
@@ -239,11 +246,13 @@ export function createApp(options = {}) {
       : createSqliteRepository({ dbPath: options.dbPath }));
   const paymentGateway = options.paymentGateway ?? createMockPaymentGateway();
   const eventService = createEventService({ repository });
+  const waitlistService = createWaitlistService({ repository, ...(options.now ? { now: options.now } : {}) });
   const bookingService = createBookingService({
     repository,
     paymentGateway,
     ticketSecret: options.ticketSecret ?? process.env.TICKET_SECRET ?? process.env.TICKET_TOKEN_SECRET,
     ...(options.now ? { now: options.now } : {}),
+    onSeatsReleased: (tierId) => waitlistService.offerNext(tierId),
   });
   const tokenSecret = options.tokenSecret;
   const ticketSecret = options.ticketSecret ?? process.env.TICKET_SECRET ?? process.env.TICKET_TOKEN_SECRET;
@@ -252,13 +261,15 @@ export function createApp(options = {}) {
     ticketSecret,
     ...(options.now ? { now: options.now } : {}),
   });
-  const waitlistService = createWaitlistService({
-    repository,
-    ...(options.now ? { now: options.now } : {}),
-  });
   const loginLimiter = options.loginLimiter ?? createRateLimiter();
   const checkinLimiter = options.checkinLimiter ?? createRateLimiter();
+  const rateLimits = options.rateLimits ?? {};
+  const signupLimiter = options.signupLimiter ?? createRateLimiter({ windowMs: rateLimits.signupWindowMs ?? 15 * 60_000, max: rateLimits.signupMax ?? 20 });
+  const bookingLimiter = options.bookingLimiter ?? createRateLimiter({ windowMs: rateLimits.bookingWindowMs ?? 60_000, max: rateLimits.bookingMax ?? 20 });
+  const paymentLimiter = options.paymentLimiter ?? createRateLimiter({ windowMs: rateLimits.paymentWindowMs ?? 60_000, max: rateLimits.paymentMax ?? 10 });
+  const waitlistLimiter = options.waitlistLimiter ?? createRateLimiter({ windowMs: rateLimits.waitlistWindowMs ?? 60_000, max: rateLimits.waitlistMax ?? 20 });
   const trustedProxyIps = trustedProxySet(options.trustedProxyIps ?? process.env.TRUSTED_PROXY_IPS);
+  const trustRailwayProxy = options.trustRailwayProxy ?? process.env.TRUST_RAILWAY_PROXY === 'true';
   const authService = createAuthService({
     repository,
     tokenSecret,
@@ -290,17 +301,31 @@ export function createApp(options = {}) {
       const parsedUrl = new URL(rawUrl, 'http://localhost');
       const method = (req.method ?? 'GET').toUpperCase();
 
-      const ip = clientIpForRequest(req, [...trustedProxyIps]);
-      if (method === 'POST' && parsedUrl.pathname === '/api/auth/login') {
-        const result = loginLimiter.consume(ip);
-        if (!result.allowed) {
-          sendJson(res, 429, {
-            error: { code: 'TOO_MANY_REQUESTS', message: 'Too many login attempts.' },
-          });
+      const ip = clientIpForRequest(req, [...trustedProxyIps], { trustRailwayProxy });
+      const pathname = parsedUrl.pathname;
+      let routeLimiter;
+      let authenticatedUserId;
+      if (method === 'POST' && pathname === '/api/auth/login') routeLimiter = loginLimiter;
+      else if (method === 'POST' && pathname === '/api/auth/signup') routeLimiter = signupLimiter;
+      else if (method === 'POST' && pathname === '/api/bookings') routeLimiter = bookingLimiter;
+      else if (method === 'POST' && /^\/api\/bookings\/[^/]+\/pay$/.test(pathname)) routeLimiter = paymentLimiter;
+      else if (method === 'POST' && /^\/api\/ticket-tiers\/[^/]+\/waitlist$/.test(pathname)) routeLimiter = waitlistLimiter;
+      if (routeLimiter && routeLimiter !== signupLimiter && routeLimiter !== loginLimiter) {
+        try { authenticatedUserId = requireUser(req, { tokenSecret, now: guardNow }).sub; } catch {}
+      }
+      if (routeLimiter) {
+        const keys = authenticatedUserId ? [ip, `user:${authenticatedUserId}`] : [ip];
+        let limited = false;
+        for (const key of keys) if (!routeLimiter.consume(key).allowed) limited = true;
+        if (limited) {
+          const message = pathname === '/api/auth/login' ? 'Too many login attempts.'
+            : pathname === '/api/auth/signup' ? 'Too many signup attempts.'
+              : 'Too many requests. Try again later.';
+          sendJson(res, 429, { error: { code: 'TOO_MANY_REQUESTS', message } });
           return;
         }
       }
-      if (method === 'POST' && parsedUrl.pathname === '/api/checkin') {
+      if (method === 'POST' && pathname === '/api/checkin') {
         const result = checkinLimiter.consume(ip);
         if (!result.allowed) {
           sendJson(res, 429, {

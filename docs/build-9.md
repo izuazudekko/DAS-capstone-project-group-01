@@ -1,5 +1,10 @@
 # Build 9: QR check-in, CI, security, demo-ready
 
+> **Historical milestone record.** “Demo-ready” is a Build 9 milestone label,
+> not a current deployment claim. Current Build 10 security/deployment status
+> is tracked in [the security checklist](security-checklist.md); CraftLab has
+> not been deployed.
+
 *Week 12 of the course. Starts from the finished state of Build 8.*
 
 **You deliver:** a signed QR code for every paid booking, staff check-in, rejection of forged and repeated scans, security headers and rate limiting, automated tests on every push, and a project ready to demo.
