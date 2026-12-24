@@ -1,187 +1,200 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
 import { createSqliteRepository } from '../src/repositories/sqlite.js';
-import { createApp } from '../src/http/app.js';
-import { signToken } from '../src/lib/token.js';
+import { BUILD_10_WORKSHOPS, parseSeedArguments, PRODUCTION_DB_PATH, seedBuild10Workshops } from '../scripts/seed.js';
 
-describe('Build 10 demonstration workshop seed data', () => {
+const directories = [];
+function repositoryForTest() {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'craftlab-build10-seed-'));
-  const dbPath = path.join(directory, 'craftlab.sqlite');
-  let app;
-  let baseUrl;
-  let attendeeToken;
+  directories.push(directory);
+  return createSqliteRepository({ dbPath: path.join(directory, 'craftlab.sqlite') });
+}
 
-  before(async () => {
-    const existing = createSqliteRepository({ dbPath });
-    await existing.insertUser({
-      id: 'seed-organizer', email: 'organizer@craftlab.local', name: 'Existing Workshop Organizer',
-      role: 'organizer', passwordHash: 'existing-hash', createdAt: '2026-01-01T00:00:00.000Z',
-    });
-    await existing.insertUser({
-      id: 'seed-attendee', email: 'attendee@craftlab.local', name: 'Existing Attendee',
-      role: 'attendee', passwordHash: 'attendee-hash', createdAt: '2026-01-01T00:00:00.000Z',
-    });
-    await existing.insertEvent({
-      id: 'seed-event', organizerId: 'seed-organizer', title: 'Lagos Makers Night',
-      city: 'Lagos', venue: 'CraftLab Studio', description: '', startsAt: '2027-02-10T18:00:00Z', status: 'published',
-    });
-    await existing.insertTier({
-      id: 'seed-general-tier', eventId: 'seed-event', name: 'General', priceCents: 2500,
-      capacity: 10, sold: 2,
-    });
-    await existing.insertBooking({
-      id: 'existing-lagos-booking', reference: 'WK-KEEP-BOOKING', userId: 'seed-attendee',
-      eventId: 'seed-event', tierId: 'seed-general-tier', quantity: 2, amountCents: 5000,
-      status: 'paid', createdAt: '2026-01-02T00:00:00.000Z',
-    });
-    existing.close();
+afterEach(() => {
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
 
-    const seedScript = path.resolve('scripts/seed.js');
-    execFileSync(process.execPath, [seedScript], { env: { ...process.env, DB_PATH: dbPath } });
-    execFileSync(process.execPath, [seedScript], { env: { ...process.env, DB_PATH: dbPath } });
-    app = createApp({ dbPath, tokenSecret: 'seed-test-secret', ticketSecret: 'seed-ticket-secret', demoPaymentsEnabled: true });
-    await new Promise((resolve, reject) => {
-      app.server.once('error', reject);
-      app.server.listen(0, '127.0.0.1', resolve);
-    });
-    baseUrl = `http://127.0.0.1:${app.server.address().port}`;
-    await app.repository.insertUser({
-      id: 'seed-test-attendee', email: 'seed-test-attendee@example.com', name: 'Seed Test Attendee',
-      role: 'attendee', passwordHash: '', createdAt: new Date().toISOString(),
-    });
-    await app.repository.insertUser({
-      id: 'seed-test-staff', email: 'seed-test-staff@example.com', name: 'Seed Test Staff',
-      role: 'staff', passwordHash: '', createdAt: new Date().toISOString(),
-    });
-    await app.repository.assignStaffToEvent('seed-abuja-tech-innovation-night', 'seed-test-staff');
-    await app.repository.assignStaffToEvent('seed-port-harcourt-business-networking-night', 'seed-test-staff');
-    attendeeToken = signToken({ sub: 'seed-test-attendee', role: 'attendee' }, { secret: 'seed-test-secret' });
+async function addOrganizer(repository, overrides = {}) {
+  return repository.insertUser({
+    id: 'real-organizer', email: 'organizer@example.test', name: 'Existing Organizer',
+    role: 'organizer', passwordHash: `scrypt:${Buffer.alloc(16).toString('base64url')}:${Buffer.alloc(64).toString('base64url')}`, createdAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  });
+}
+
+describe('Build 10 production workshop seeding', () => {
+  it('retains the three original workshop definitions', () => {
+    assert.deepEqual(BUILD_10_WORKSHOPS.map(({ id, title }) => [id, title]), [
+      ['seed-event', 'Lagos Makers Night'],
+      ['seed-abuja-tech-innovation-night', 'Abuja Tech & Innovation Night'],
+      ['seed-port-harcourt-business-networking-night', 'Port Harcourt Business Networking Night'],
+    ]);
+    assert.deepEqual(BUILD_10_WORKSHOPS.map(({ state, city, venue }) => [state, city, venue]), [
+      ['Lagos State', 'Ikeja', 'CraftLab Studio'],
+      ['Federal Capital Territory (FCT)', 'Abuja Municipal Area Council (AMAC)', 'Abuja Innovation Hub'],
+      ['Rivers State', 'Port Harcourt', 'Port Harcourt Conference Centre'],
+    ]);
+    assert.deepEqual(BUILD_10_WORKSHOPS.map(({ tiers }) => tiers.map(({ priceCents, capacity }) => [priceCents, capacity])), [
+      [[2500, 10]], [[3000, 40], [5000, 15]], [[2000, 35], [3500, 15]],
+    ]);
+    assert.equal(BUILD_10_WORKSHOPS[1].description, 'An evening for Abuja builders to share new technology, explore practical innovation, and make connections across the local tech community.');
+    assert.equal(BUILD_10_WORKSHOPS[2].description, 'A relaxed evening for Port Harcourt founders, professionals, and business owners to exchange ideas and build useful local connections.');
   });
 
-  after(async () => {
-    if (app) {
-      await new Promise((resolve) => app.server.close(resolve));
-      app.repository.close();
-    }
-    rmSync(directory, { recursive: true, force: true });
-  });
-
-  async function request(url, { method = 'GET', token, body } = {}) {
-    const response = await fetch(`${baseUrl}${url}`, {
-      method,
-      headers: {
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    return { status: response.status, body: await response.json() };
-  }
-
-  it('seeds three separate public workshops once and corrects Lagos to Ikeja', async () => {
-    const listing = await request('/api/events');
-    assert.equal(listing.body.total, 3);
-    const titles = listing.body.events.map((event) => event.title).sort();
-    assert.deepEqual(titles, [
-      'Abuja Tech & Innovation Night',
-      'Lagos Makers Night',
-      'Port Harcourt Business Networking Night',
+  it('inserts all three workshops for an existing valid organizer and is idempotent', async () => {
+    const repository = repositoryForTest();
+    await addOrganizer(repository);
+    assert.deepEqual(await seedBuild10Workshops({ repository, organizerEmail: 'ORGANIZER@example.test' }), { workshopCount: 3 });
+    const before = await Promise.all(BUILD_10_WORKSHOPS.map(async (workshop) => ({
+      event: await repository.findEvent(workshop.id),
+      locations: await repository.listLocationsForEvent(workshop.id),
+      tiers: await repository.listTiersForEvent(workshop.id),
+    })));
+    assert.equal((await repository.listEvents()).length, 3);
+    assert.deepEqual(before.map(({ event }) => event.organizerId), ['real-organizer', 'real-organizer', 'real-organizer']);
+    assert.deepEqual(before.map(({ tiers }) => tiers.map(({ priceCents, capacity }) => [priceCents, capacity])), [
+      [[2500, 10]], [[3000, 40], [5000, 15]], [[2000, 35], [3500, 15]],
     ]);
 
-    const lagos = listing.body.events.find((event) => event.title === 'Lagos Makers Night');
-    assert.equal(lagos.locations[0].city, 'Ikeja');
-    assert.equal(lagos.locations[0].state, 'Lagos State');
-    assert.equal(lagos.locations[0].venue, 'CraftLab Studio');
-    assert.deepEqual((await request('/api/events/cities')).body, ['Abuja Municipal Area Council (AMAC)', 'Ikeja', 'Port Harcourt']);
-    assert.equal((await request('/api/events?state=Lagos%20State&city=Ikeja')).body.events[0].id, 'seed-event');
-    assert.equal((await request('/api/events?q=Ikeja')).body.events[0].id, 'seed-event');
-    assert.equal((await app.repository.findUserById('seed-organizer')).name, 'Existing Workshop Organizer');
-    assert.equal((await app.repository.findBookingByReference('WK-KEEP-BOOKING')).status, 'paid');
-    assert.equal((await app.repository.findTier('seed-general-tier')).sold, 2);
+    await seedBuild10Workshops({ repository, organizerId: 'real-organizer' });
+    const after = await Promise.all(BUILD_10_WORKSHOPS.map(async (workshop) => ({
+      event: await repository.findEvent(workshop.id),
+      locations: await repository.listLocationsForEvent(workshop.id),
+      tiers: await repository.listTiersForEvent(workshop.id),
+    })));
+    assert.deepEqual(after, before);
+    assert.equal((await repository.listEvents()).length, 3);
+    repository.close();
   });
 
-  it('discovers both additional workshops by name/state/city with independent prices and capacities', async () => {
-    const cases = [
-      {
-        id: 'seed-abuja-tech-innovation-night',
-        title: 'Abuja Tech & Innovation Night',
-        state: 'Federal Capital Territory (FCT)',
-        city: 'Abuja Municipal Area Council (AMAC)',
-        venue: 'Abuja Innovation Hub',
-        prices: [3000, 5000],
-        capacities: [40, 15],
-      },
-      {
-        id: 'seed-port-harcourt-business-networking-night',
-        title: 'Port Harcourt Business Networking Night',
-        state: 'Rivers State',
-        city: 'Port Harcourt',
-        venue: 'Port Harcourt Conference Centre',
-        prices: [2000, 3500],
-        capacities: [35, 15],
-      },
-    ];
+  it('requires an existing organizer with a nonempty password hash and creates no user', async () => {
+    const repository = repositoryForTest();
+    await assert.rejects(seedBuild10Workshops({ repository, organizerId: 'missing' }), /valid password hash/);
+    await repository.insertUser({ id: 'no-hash', email: 'nohash@example.test', role: 'organizer', passwordHash: '' });
+    await assert.rejects(seedBuild10Workshops({ repository, organizerId: 'no-hash' }), /valid password hash/);
+    await repository.insertUser({ id: 'bad-hash', email: 'badhash@example.test', role: 'organizer', passwordHash: 'scrypt:not-a-salt:not-a-hash' });
+    await assert.rejects(seedBuild10Workshops({ repository, organizerId: 'bad-hash' }), /valid password hash/);
+    await repository.insertUser({ id: 'attendee', email: 'attendee@example.test', role: 'attendee', passwordHash: 'hash' });
+    await assert.rejects(seedBuild10Workshops({ repository, organizerId: 'attendee' }), /valid password hash/);
+    assert.equal((await repository.findUserByEmail('organizer@craftlab.local')), undefined);
+    assert.equal((await repository.listEvents()).length, 0);
+    repository.close();
+  });
 
-    for (const sample of cases) {
-      const byTitle = await request(`/api/events?q=${encodeURIComponent(sample.title)}`);
-      assert.equal(byTitle.body.events.length, 1);
-      assert.equal(byTitle.body.events[0].id, sample.id);
-      for (const filter of [`state=${encodeURIComponent(sample.state)}`, `city=${encodeURIComponent(sample.city)}`]) {
-        const discovered = await request(`/api/events?${filter}`);
-        assert.ok(discovered.body.events.some((event) => event.id === sample.id), filter);
+  it('leaves unrelated existing workshops, inventory, bookings, and account data unchanged', async () => {
+    const repository = repositoryForTest();
+    await addOrganizer(repository);
+    await repository.insertUser({ id: 'existing-attendee', email: 'attendee@example.test', role: 'attendee', passwordHash: 'attendee-hash' });
+    await repository.insertEvent({ id: 'existing-event', organizerId: 'real-organizer', title: 'Keep this workshop', city: 'Yaba', venue: 'Existing venue', description: 'Keep description', startsAt: '2027-01-01T00:00:00Z', status: 'published' });
+    await repository.insertTier({ id: 'existing-tier', eventId: 'existing-event', name: 'Existing', priceCents: 1234, capacity: 8, sold: 2 });
+    await repository.insertBooking({ id: 'existing-booking', reference: 'KEEP-BOOKING', userId: 'existing-attendee', eventId: 'existing-event', tierId: 'existing-tier', quantity: 2, amountCents: 2468, status: 'paid', createdAt: '2026-01-02T00:00:00.000Z' });
+    const eventBefore = await repository.findEvent('existing-event');
+    const tierBefore = await repository.findTier('existing-tier');
+    const bookingBefore = await repository.findBookingByReference('KEEP-BOOKING');
+    const userBefore = await repository.findUserById('existing-attendee');
+
+    await seedBuild10Workshops({ repository, organizerId: 'real-organizer' });
+    assert.deepEqual(await repository.findEvent('existing-event'), eventBefore);
+    assert.deepEqual(await repository.findTier('existing-tier'), tierBefore);
+    assert.deepEqual(await repository.findBookingByReference('KEEP-BOOKING'), bookingBefore);
+    assert.deepEqual(await repository.findUserById('existing-attendee'), userBefore);
+    repository.close();
+  });
+
+  it('fails closed when a stable workshop ID already contains different data', async () => {
+    const repository = repositoryForTest();
+    await addOrganizer(repository);
+    await repository.insertEvent({ id: 'seed-event', organizerId: 'real-organizer', title: 'User workshop', city: 'Lagos', venue: 'Keep', description: 'Keep', startsAt: '2027-02-10T18:00:00Z', status: 'published' });
+    const existing = await repository.findEvent('seed-event');
+    await assert.rejects(seedBuild10Workshops({ repository, organizerId: 'real-organizer' }), /different title/);
+    assert.deepEqual(await repository.findEvent('seed-event'), existing);
+    assert.equal((await repository.listEvents()).length, 1);
+    repository.close();
+  });
+
+  it('rolls back all new workshops, locations, and tiers after an injected insert failure', async () => {
+    const repository = repositoryForTest();
+    await addOrganizer(repository);
+    const insertTier = repository.insertTier.bind(repository);
+    let tierInsertCount = 0;
+    const injectedError = new Error('injected tier insert failure');
+    repository.insertTier = async (...args) => {
+      tierInsertCount += 1;
+      if (tierInsertCount === 2) throw injectedError;
+      return insertTier(...args);
+    };
+
+    await assert.rejects(seedBuild10Workshops({ repository, organizerId: 'real-organizer' }), (error) => error === injectedError);
+    assert.equal((await repository.listEvents()).length, 0);
+    for (const workshop of BUILD_10_WORKSHOPS) {
+      assert.deepEqual(await repository.listLocationsForEvent(workshop.id), []);
+      assert.deepEqual(await repository.listTiersForEvent(workshop.id), []);
+    }
+    assert.equal((await repository.findUserById('real-organizer')).role, 'organizer');
+    repository.close();
+  });
+
+  it('rejects an existing event with the wrong location relationship without changing it', async () => {
+    const repository = repositoryForTest();
+    await addOrganizer(repository);
+    const workshop = BUILD_10_WORKSHOPS[0];
+    await repository.insertEvent({
+      id: workshop.id, organizerId: 'real-organizer', title: workshop.title,
+      city: workshop.city, venue: workshop.venue, description: workshop.description,
+      startsAt: workshop.startsAt, status: 'published', state: workshop.state,
+      locationId: 'existing-wrong-location',
+    });
+    const eventBefore = await repository.findEvent(workshop.id);
+    const locationsBefore = await repository.listLocationsForEvent(workshop.id);
+    const tiersBefore = await repository.listTiersForEvent(workshop.id);
+
+    await assert.rejects(seedBuild10Workshops({ repository, organizerId: 'real-organizer' }), /unexpected location/);
+    assert.deepEqual(await repository.findEvent(workshop.id), eventBefore);
+    assert.deepEqual(await repository.listLocationsForEvent(workshop.id), locationsBefore);
+    assert.deepEqual(await repository.listTiersForEvent(workshop.id), tiersBefore);
+    assert.equal((await repository.listEvents()).length, 1);
+    repository.close();
+  });
+
+  it('preserves sold quantities for existing seeded tiers on rerun', async () => {
+    const repository = repositoryForTest();
+    await addOrganizer(repository);
+    await seedBuild10Workshops({ repository, organizerId: 'real-organizer' });
+    for (const [index, workshop] of BUILD_10_WORKSHOPS.entries()) {
+      for (const [tierIndex, tier] of workshop.tiers.entries()) {
+        const existing = await repository.findTier(tier.id);
+        await repository.updateTier({ ...existing, sold: index + tierIndex + 1 });
       }
-
-      const details = await request(`/api/events/${sample.id}`);
-      assert.equal(details.status, 200);
-      assert.equal(details.body.description.length > 0, true);
-      assert.equal(details.body.locations.length, 1);
-      assert.equal(details.body.locations[0].state, sample.state);
-      assert.equal(details.body.locations[0].city, sample.city);
-      assert.equal(details.body.locations[0].venue, sample.venue);
-      assert.deepEqual(details.body.locations[0].tiers.map((tier) => tier.priceCents), sample.prices);
-      assert.deepEqual(details.body.locations[0].tiers.map((tier) => tier.capacity), sample.capacities);
     }
+    const soldBefore = await Promise.all(BUILD_10_WORKSHOPS.flatMap(({ tiers }) => tiers.map(async ({ id }) => (await repository.findTier(id)).sold)));
+
+    await seedBuild10Workshops({ repository, organizerId: 'real-organizer' });
+    const soldAfter = await Promise.all(BUILD_10_WORKSHOPS.flatMap(({ tiers }) => tiers.map(async ({ id }) => (await repository.findTier(id)).sold)));
+    assert.deepEqual(soldAfter, soldBefore);
+    repository.close();
   });
 
-  it('books, pays, generates a ticket, and verifies the ticket at its saved location', async () => {
-    for (const [eventId, locationId, tierId, amountCents, city] of [
-      ['seed-abuja-tech-innovation-night', 'seed-location-seed-abuja-tech-innovation-night', 'seed-abuja-tech-vip', 5000, 'Abuja Municipal Area Council (AMAC)'],
-      ['seed-port-harcourt-business-networking-night', 'seed-location-seed-port-harcourt-business-networking-night', 'seed-port-harcourt-business-standard', 2000, 'Port Harcourt'],
-    ]) {
-      const booking = await request('/api/bookings', {
-        method: 'POST', token: attendeeToken,
-        body: { locationId, tierId, quantity: 1 },
-      });
-      assert.equal(booking.status, 201);
-      assert.equal(booking.body.eventId, eventId);
-      assert.equal(booking.body.amountCents, amountCents);
-      assert.equal(booking.body.location.city, city);
-
-      const paid = await request(`/api/bookings/${booking.body.reference}/pay`, {
-        method: 'POST', token: attendeeToken, body: { paymentToken: 'tok_success' },
-      });
-      assert.equal(paid.status, 200);
-      assert.ok(paid.body.ticketCode);
-      assert.equal(paid.body.location.city, city);
-      const verified = await app.checkinService.checkIn(eventId, paid.body.ticketCode, 'seed-test-staff');
-      assert.equal(verified.location.city, city);
-    }
+  it('does not start a nested transaction or roll back a caller transaction', async () => {
+    const repository = repositoryForTest();
+    await addOrganizer(repository);
+    repository.database.exec('BEGIN IMMEDIATE');
+    await assert.rejects(seedBuild10Workshops({ repository, organizerId: 'real-organizer' }), /transaction within a transaction/);
+    assert.equal(repository.database.isTransaction, true);
+    assert.equal((await repository.listEvents()).length, 0);
+    repository.database.exec('ROLLBACK');
+    repository.close();
   });
 
-  it('can be rerun after booking without resetting sold seats or creating extra records', async () => {
-    execFileSync(process.execPath, [path.resolve('scripts/seed.js')], { env: { ...process.env, DB_PATH: dbPath } });
-    const events = await app.repository.listEvents();
-    assert.equal(events.length, 3);
-    const bookings = await app.repository.listBookingsForUser('seed-test-attendee');
-    assert.equal(bookings.length, 2);
-    for (const eventId of ['seed-abuja-tech-innovation-night', 'seed-port-harcourt-business-networking-night']) {
-      const tiers = await app.repository.listTiersForEvent(eventId);
-      assert.equal(tiers.length, 2);
-      assert.equal(tiers.reduce((sum, tier) => sum + tier.sold, 0), 1);
-    }
+  it('requires explicit CLI arguments and accepts only the Railway production path', () => {
+    assert.deepEqual(parseSeedArguments(['--db-path', PRODUCTION_DB_PATH, '--organizer-email', 'organizer@example.test']), {
+      dbPath: PRODUCTION_DB_PATH, organizerEmail: 'organizer@example.test',
+    });
+    assert.throws(() => parseSeedArguments(['--organizer-email', 'organizer@example.test']), /required/);
+    assert.throws(() => parseSeedArguments(['--db-path', '/tmp/local.sqlite', '--organizer-email', 'organizer@example.test']), /must be exactly/);
+    assert.throws(() => parseSeedArguments(['--db-path', PRODUCTION_DB_PATH, '--organizer-email', 'bad-email']), /valid organizer email/);
+    assert.throws(() => parseSeedArguments(['--db-path', PRODUCTION_DB_PATH, '--organizer-email', 'organizer@example.test', '--unknown']), /Usage/);
   });
 });

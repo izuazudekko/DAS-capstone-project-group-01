@@ -9,29 +9,37 @@
 
 ## Build 10 amendment: multi-location workshops
 
-### Demonstration workshop data and Lagos location correction
+### Demonstration workshop data and additive seed behavior
 
-The idempotent `npm run seed` script maintains three separate published Build 10
-workshops. Lagos Makers Night remains its own workshop and now uses Lagos State,
-Ikeja, and CraftLab Studio. Its existing event, ticket category, prices,
-capacities, bookings, and tickets are retained; only the event/location city and
-venue fields are corrected.
+The idempotent `npm run seed:production` command inserts the three published
+Build 10 workshops when their stable IDs are absent. It does not correct or
+overwrite existing workshops, locations, ticket categories, inventory, bookings,
+tickets, or users. A stable ID with conflicting data causes an error. Lagos
+Makers Night uses Lagos State, Ikeja, and CraftLab Studio in its original sample
+definition; the command does not alter a pre-existing Lagos record.
 
 | Workshop | Region | City | Venue | Date and local time | Standard | VIP |
 | --- | --- | --- | --- | --- | --- | --- |
 | Abuja Tech & Innovation Night | Federal Capital Territory (FCT) | Abuja Municipal Area Council (AMAC) | Abuja Innovation Hub | 20 February 2027, 5:00 PM | ₦30.00 / 40 | ₦50.00 / 15 |
 | Port Harcourt Business Networking Night | Rivers State | Port Harcourt | Port Harcourt Conference Centre | 27 February 2027, 5:00 PM | ₦20.00 / 35 | ₦35.00 / 15 |
 
-Each sample has its own description, event ID, location, and independently
-bookable Standard and VIP categories. Search supports each workshop's name,
+Each sample has its own event ID and location. Abuja and Port Harcourt have the
+descriptions and independently bookable Standard and VIP categories defined
+above in the seed source. Search supports each workshop's name,
 region, and city, and the cities are included in the public city filter. Prices
 are stored in the existing whole-kobo `priceCents` field: ₦30.00 is `3000`,
 ₦50.00 is `5000`, ₦20.00 is `2000`, and ₦35.00 is `3500`. The seed checks
 stable IDs before inserting, so repeated runs do not duplicate workshops or
-categories and do not reset inventory or bookings.
+categories and do not reset inventory or bookings. Seeding requires an existing
+organizer account with the organizer role and a correctly formed scrypt password
+hash. The seed never creates placeholder accounts.
 
 Lagos Makers Night is listed separately at Lagos State, Ikeja, CraftLab Studio.
-Its previous event ID, ticket data, inventory, and bookings remain in place.
+The seed leaves any pre-existing event and related ticket data in place.
+
+For the guarded production command and its required `/data/craftlab.sqlite`
+target, see the root README's “Seed the Railway production database” section.
+Tests use isolated temporary SQLite databases and never open the Railway path.
 
 - A single workshop can now have multiple locations, each with a region, city,
   venue, ticket categories, prices, and independent capacity.

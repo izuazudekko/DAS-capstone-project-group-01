@@ -87,10 +87,10 @@ generate values locally with a cryptographic random generator; do not reuse the
 example or test secrets.
 
 The SQLite database is created and migrated automatically when the app opens
-it. `npm run seed` idempotently creates sample workshops, locations and tiers;
-it does **not** create usable login credentials. Seeded organizer and attendee
-records have no password hash. Create a usable attendee through public signup.
-Public signup always creates attendees and rejects organizer/staff roles.
+it. The Build 10 seed command only inserts the three sample workshops, their
+locations, and ticket tiers when those stable IDs are absent. It does not create
+accounts or update existing records. Public signup always creates attendees and
+rejects organizer/staff roles.
 Provision privileged accounts from a trusted local terminal or an authorized
 Railway shell session with:
 
@@ -111,9 +111,33 @@ this command in a public web interface or include passwords in command history.
 
 ```sh
 npm test                 # complete automated suite
-npm run seed             # add/update sample workshops without resetting inventory
 npm start                # reads .env and starts the HTTP server
 ```
+
+### Seed the Railway production database
+
+Run this only from an authorized Railway shell attached to the service that
+mounts the persistent volume at `/data`, after verifying that the target service
+and volume are correct:
+
+```sh
+npm run seed:production -- --db-path /data/craftlab.sqlite --organizer-email organizer@example.com
+```
+
+Replace the example email with the email of an already provisioned organizer.
+The command requires both arguments, accepts only the exact `/data/craftlab.sqlite`
+path, requires that an existing regular database file is already there, and
+refuses the local default or another path. It verifies that the organizer exists,
+has the organizer role, and has a correctly formed existing scrypt password
+hash. It never provisions an account and never prints credentials. The seed
+inserts missing records only;
+existing event, location, tier, booking, and ticket data is left in place. A
+stable ID that contains different data causes the command to stop with an error.
+Repeated runs are idempotent.
+
+The command is deliberately unavailable as a local-default `npm run seed`
+shortcut. Automated tests call the seed function using isolated temporary SQLite
+files and do not connect to Railway.
 
 The default database is under `data/`, which is ignored by Git. Set `DB_PATH` to
 an isolated temporary file for a disposable run, or to a persistent local volume

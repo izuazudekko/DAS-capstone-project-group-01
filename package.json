@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "provision-user": "node scripts/provision-user.js",
-    "seed": "node scripts/seed.js",
+    "seed:production": "node scripts/seed.js",
     "oversell": "node scripts/oversell-demo.js",
     "demo": "node scripts/demo.js",
     "demo:search": "node scripts/demo-search.js",
